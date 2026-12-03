@@ -246,14 +246,26 @@ function noiseFill(g, w, h, base, amp, n = 9000, sz = 3) {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
   for (let i = 0; i < n; i++) { const v = (rnd() - .5) * amp; g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`; g.fillRect(rnd() * w, rnd() * h, sz * rr(.5, 1.6), sz * rr(.5, 1.6)); }
 }
+// Detail textures use an independent seed so changing their resolution cannot move campus objects.
+let detailSeed = 37921;
+function detailRandom() {
+  detailSeed = (Math.imul(detailSeed, 1664525) + 1013904223) >>> 0;
+  return detailSeed / 4294967296;
+}
 const grassTex = canvasTex(512, 512, (g, w, h) => {
-  noiseFill(g, w, h, '#6f8f4c', .14, 26000, 2);
+  noiseFill(g, w, h, '#637a40', .14, 26000, 2);
   for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '90,120,50' : '140,150,80'},.12)`; g.beginPath(); g.arc(rnd() * w, rnd() * h, rr(20, 70), 0, 7); g.fill(); }
+  for (let i = 0; i < 34000; i++) {
+    const x = detailRandom() * w, y = detailRandom() * h;
+    g.strokeStyle = detailRandom() < .6 ? 'rgba(40,56,27,.26)' : 'rgba(191,185,118,.37)';
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x + detailRandom()*2-1, y-1-detailRandom()*3); g.stroke();
+  }
+
 });
 const pavingTex = canvasTex(512, 512, (g, w, h) => {
-  g.fillStyle = '#4f5256'; g.fillRect(0, 0, w, h);
-  for (let y = 0; y < h; y += 32) for (let x = 0; x < w; x += 64) { const off = (y / 32) % 2 ? 32 : 0, l = 30 + rnd() * 9;
-    g.fillStyle = `hsl(210,4%,${l}%)`; g.fillRect(x + off + 1, y + 1, 62, 30); g.fillRect(x + off - w + 1, y + 1, 62, 30); }
+  g.fillStyle = '#8b877d'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 32) for (let x = 0; x < w; x += 64) { const off = (y / 32) % 2 ? 32 : 0, l = 62 + rnd() * 3.2;
+    g.fillStyle = `hsl(39,7%,${l}%)`; g.fillRect(x + off + 1, y + 1, 62, 30); g.fillRect(x + off - w + 1, y + 1, 62, 30); }
   for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(255,255,255,${rnd() * .05})`; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
 });
 const lightPaveTex = canvasTex(512, 512, (g, w, h) => { g.fillStyle = '#9b958b'; g.fillRect(0, 0, w, h);
@@ -301,7 +313,14 @@ function stoneTextures() {
       if (!emis) lit[i] = rnd() < .5;
       const path = () => { g.beginPath(); g.moveTo(x, y + hh); g.lineTo(x, y + 14); g.quadraticCurveTo(x + ww / 2, y - 8, x + ww, y + 14); g.lineTo(x + ww, y + hh); g.closePath(); };
       if (!emis) { g.fillStyle = '#b8aa8c'; g.fillRect(x - 3, y + hh, ww + 6, 5); path(); g.fillStyle = '#2b3138'; g.fill(); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x, y + 40, ww, 2); g.fillRect(x + ww / 2 - 1, y + 14, 2, hh - 14); }
-      else if (lit[i]) { path(); g.fillStyle = '#ffcf8a'; g.fill(); }
+      else if (lit[i]) {
+        g.save(); path(); g.clip();
+        const glow = g.createLinearGradient(x,y,x+ww,y+hh);
+        glow.addColorStop(0,'#887450'); glow.addColorStop(.55,'#e5bf81'); glow.addColorStop(1,'#ae8050');
+        g.fillStyle=glow; g.fillRect(x,y,ww,hh);
+        g.fillStyle='#332f29'; g.fillRect(x+ww/2-1,y,2,hh); g.fillRect(x,y+40,ww,2);
+        g.restore();
+      }
     }
   };
   return { map: canvasTex(512, 512, draw(false)), emissiveMap: canvasTex(512, 512, draw(true)) };
@@ -407,6 +426,29 @@ function flat(x, z, w, d, mat, y = .02) { const pg = new THREE.PlaneGeometry(w, 
 function texMat(tex, w, d, o = {}) { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(w / (o.scale || 16), d / (o.scale || 16)); return std('#ffffff', { map: t, roughness: o.rough ?? .9 }); }
 function worldTex(tex, scale, o = {}) { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(1 / scale, 1 / scale); return std('#ffffff', { map: t, roughness: .9, ...o }); }
 // polygon in world xz -> flat mesh (UV = world metres)
+// The scan dimensions are in metres; both geometry builders emit world-space UVs.
+function scannedSurface(name, metres, fallback, relief, roughnessScan = false) {
+  const material = worldTex(fallback, metres);
+  const loader = new THREE.TextureLoader();
+  const channels = [['map', 'color'], ['normalMap', 'normal']];
+  if (roughnessScan) channels.push(['roughnessMap', 'rough']);
+  for (const [slot, suffix] of channels) {
+    loader.load('./materials/' + name + '-' + suffix + '.webp', texture => {
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.setScalar(1 / metres);
+      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      if (slot === 'map') {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        material.map.dispose();
+      }
+      material[slot] = texture;
+      material.needsUpdate = true;
+    });
+  }
+  material.normalScale.setScalar(relief);
+  return material;
+}
+
 function polyMesh(pts, mat, y) {
   const sh = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
   const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2);
@@ -441,15 +483,22 @@ function distToLine(x, z, line) { let best = 1e9; for (let i = 1; i < line.lengt
 /* ================= ground ================= */
 // openings in the ground for the Mensa's stairwell and light well
 const SW = { x0: PX(568, 0)[0], x1: PX(602, 0)[0], z0: PX(0, 900)[1], z1: PX(0, 928)[1], depth: 4.2 };
-const LW = { c: PX(578, 985), rx: 3.6, rz: 6.5, depth: 4.5 };
-const GROUND_HOLES = [[[SW.x0 - .15, SW.z0 - .15], [SW.x1, SW.z0 - .15], [SW.x1, SW.z1 + .15], [SW.x0 - .15, SW.z1 + .15]],
-  Array.from({ length: 48 }, (_, i) => [LW.c[0] + Math.cos(i / 48 * 6.2832) * LW.rx, LW.c[1] + Math.sin(i / 48 * 6.2832) * LW.rz])];
+// Plan coordinates sampled from Auer Weber's campus booklet, p.15, fitted uniformly to the game plaza.
+const mensaPlan = (x, y) => PX(270 + (x - 215) * .88, 785 + (y - 590) * .88);
+const courtCenter = mensaPlan(300, 695);
+const courtRadius = angle => 1 / Math.hypot(Math.cos(angle + .47) / 5.3, Math.sin(angle + .47) / 7.8);
+function courtEdge(angle) {
+  const radius = courtRadius(angle);
+  return [courtCenter[0] + radius * Math.cos(angle), courtCenter[1] + radius * Math.sin(angle)];
+}
+const courtPlan = Array.from({ length: 80 }, (_, i) => courtEdge(i * Math.PI / 40));
+const GROUND_HOLES = [[[SW.x0 - .15, SW.z0 - .15], [SW.x1, SW.z0 - .15], [SW.x1, SW.z1 + .15], [SW.x0 - .15, SW.z1 + .15]], courtPlan];
 function flatHoles(x, z, w, d, mat, y) { const V = (a, b) => new THREE.Vector2(a, -b), s = new THREE.Shape([V(x - w / 2, z - d / 2), V(x + w / 2, z - d / 2), V(x + w / 2, z + d / 2), V(x - w / 2, z + d / 2)]);
   GROUND_HOLES.forEach(h => s.holes.push(new THREE.Path(h.map(([a, b]) => V(a, b))))); const g = new THREE.ShapeGeometry(s); g.rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(g, mat); m.position.y = y; m.receiveShadow = true; scene.add(m); return m; }
 const fields = flatHoles(0, 0, 6000, 6000, (() => { const t = grassTex.clone(); t.needsUpdate = true; t.repeat.set(1 / 30, 1 / 30); return std('#ffffff', { map: t, roughness: 1 }); })(), -.1);
 const cityGround = flatHoles(0, 0, 2200, 2200, std('#9a968f', { roughness: 1 }), -.05); WALK.push(cityGround);
-const campusPave = flatHoles(0, 0, BOUND.x1 - BOUND.x0 + 10, BOUND.z1 - BOUND.z0 + 10, worldTex(pavingTex, 10), .02); WALK.push(campusPave);
+const campusPave = flatHoles(0, 0, BOUND.x1 - BOUND.x0 + 10, BOUND.z1 - BOUND.z0 + 10, scannedSurface('paving', 1.8, pavingTex, .55), .02); WALK.push(campusPave);
 
 /* river Neckar */
 const RIVER_E = pxPoly([[305, -800], [300, 0], [270, 200], [250, 400], [235, 600], [225, 800], [210, 1000], [170, 1200], [110, 1350], [40, 1430], [-60, 1480]]);
@@ -612,17 +661,147 @@ const tC = B(RC_, { floors: 5, style: 'brick', roof: 'solar', sign: 'HÖRSAALGEB
 addLoc({ id: 'teachC', zone: '学术', icon: '📗', color: '#f3dcd2', name: '教学楼 C', de: 'Hörsaalgebäude C', x: RC_.x, z: RC_.z, h: tC.H + 3, r: 26, entry: E(520, 448),
   desc: '北区最靠河的一栋五层红砖教学楼，有一个 400 座的大讲堂和一排朝河的小组讨论室。', insp: 'Bildungscampus 红砖 + 落地窗风格', meshes: [tC.core] });
 
-const RL = R(330, 500, 535, 745);
-const lib = B(RL, { floors: 6, style: 'concrete', roof: 'green', sign: 'LIV  BIBLIOTHEK', entrance: [RL.x + RL.w / 2 + 1.4, RL.z, 2.4, 10] });
-const libW1 = B(R(295, 572, 330, 665), { floors: 2, style: 'concrete', roof: 'green', noUnits: true });
-const libW2 = B(R(535, 585, 565, 665), { floors: 2, style: 'concrete', roof: 'green', noUnits: true });
-addLoc({ id: 'lib', zone: '学术', icon: '📚', color: '#e3edf5', name: 'LIV 图书馆', de: 'Bibliothek', x: RL.x, z: RL.z, h: lib.H + 3, r: 26, entry: E(585, 560),
-  desc: '24 小时开放的学习中心，六层楼，立面是一整片通高的落地玻璃，两侧各接一栋两层的小翼楼。往南穿过广场就是 Mensa 的草坡。', insp: 'Bildungscampus LIV', meshes: [lib.core, libW1.core, libW2.core] });
+// LIV: a six-storey double-skin library. Furniture and inner framing sit behind the outer glazing.
+const RL = R(330, 517, 535, 722);
+const libraryHeight = 24;
+const clearFacade = new THREE.MeshPhysicalMaterial({
+  color: '#cfdfdc', roughness: .09, metalness: .12, clearcoat: 1,
+  transparent: true, opacity: .18, depthWrite: false
+});
+// The far edge of a clear pane picks up more of the sky at a grazing angle.
+clearFacade.onBeforeCompile = shader => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+    'diffuseColor.a += 0.39 * pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>');
+};
+const plazaGlazing = clearFacade.clone();
+plazaGlazing.onBeforeCompile = clearFacade.onBeforeCompile;
+plazaGlazing.metalness = .68;
+plazaGlazing.opacity = .29;
+new THREE.TextureLoader().load('./materials/liv-plaza.webp', texture => {
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  plazaGlazing.envMap = texture;
+  plazaGlazing.needsUpdate = true;
+});
+const libSkin = mesh(new THREE.BoxGeometry(RL.w, libraryHeight, RL.d), plazaGlazing,
+  RL.x, libraryHeight / 2, RL.z, false);
+// A reusable baked pool of warm light across each occupied reading gallery.
+const galleryLightMap = canvasTex(128, 128, (g, w, h) => {
+  const gradient = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * .68);
+  gradient.addColorStop(0, '#ffedd3'); gradient.addColorStop(.55, '#cbaf88'); gradient.addColorStop(1, '#625a50');
+  g.fillStyle = gradient; g.fillRect(0, 0, w, h);
+});
+function litGallery(y, side, level) {
+  const material = galleryMaterials[(level + (side + 1) / 2) % galleryMaterials.length];
+  const floor = mesh(new THREE.PlaneGeometry(RL.w - 1, RL.d / 2 - 4.1), material,
+    RL.x, y + .37, RL.z + side * (RL.d / 4 + 2), false);
+  floor.rotation.x = -Math.PI / 2;
+}
+const galleryMaterials = [.24, .45, .68].map(intensity => {
+  const material = std('#d5c9b8', { emissive: '#ffdebb', emissiveMap: galleryLightMap, emissiveIntensity: 0 });
+  nightMats.push({ m: material, k: intensity });
+  return material;
+});
+const readingCeiling = std('#ede8dc', { emissive: '#ffdaaa', emissiveIntensity: 0 });
+nightMats.push({ m: readingCeiling, k: .7 });
+const readingLamp = std('#f5eee2', { emissive: '#fff2d6', emissiveIntensity: 0 });
+nightMats.push({ m: readingLamp, k: 3 });
 
-/* ================= MENSA: two walkable grass hills over an underground dining hall (Auer Weber, 2020) ================= */
-// Big hill (east) rises from the plaza to a thin lip over a recessed, curved glass facade facing the ring path; small
-// dome hill (west). On the plaza beside the facade: open stairwell down to the hall, oval glass light well, glass lift.
-// The hall itself (indoor visit) is not built yet: stairwell, lift and doors are closed for now.
+// These materials feed the existing static batcher. Animate its rendered copies at dusk.
+function interiorFinish(base, bounce, intensity, map = null) {
+  const mat = std(base, {map, emissive: bounce, emissiveIntensity:0});
+  nightMats.push({m:batchMat(mat), k:intensity});
+  return mat;
+}
+const readingOak = interiorFinish('#b99264','#b27f4b',.46);
+const plaster = interiorFinish('#d1c9b9','#d6b590',.49);
+const shelfTexture = canvasTex(512,128,(g,w,h) => {
+  g.fillStyle='#50483d'; g.fillRect(0,0,w,h);
+  const colors=['#8a6758','#78817e','#c5b495','#836f52','#5d656d','#aaa79a'];
+  for(let x=0;x<w;) {
+    const width=3+Math.floor(detailRandom()*8), height=64+detailRandom()*54;
+    g.fillStyle=colors[Math.floor(detailRandom()*colors.length)]; g.fillRect(x,h-height,width-1,height);
+    g.fillStyle='#d2cbbc'; g.fillRect(x+1,h-22,Math.max(1,width-3),5); x+=width;
+  }
+});
+const books = std('#ffffff',{map:shelfTexture, emissive:'#c8ab84', emissiveMap:shelfTexture});
+nightMats.push({m:books,k:.44});
+function studyTable(x, y, z) {
+  bb(readingOak, x, y + .81, z, 2.4, .11, 1);
+  for (const dx of [-.9, .9]) bb(MAT.frame, x + dx, y + .39, z, .08, .78, .7);
+  for (const side of [-1, 1]) {
+    bb(readingOak, x, y + .46, z + side * .9, .72, .12, .58);
+    bb(MAT.frame, x, y + .23, z + side * .9, .24, .46, .32);
+    bb(readingOak, x, y + .71, z + side * 1.15, .72, .52, .07);
+  }
+}
+{
+  const { x, z, w, d } = RL;
+  for (let floor = 0; floor < 6; floor++) {
+    const y = floor * 4;
+    // Enclosed service rooms on one side anchor the open galleries and screen the far facade.
+    bb(plaster, x - 12, y + 1.95, z - 7, 7.8, 3.8, 13);
+    for (let blind = 0; blind < 3; blind++) {
+      const bx = x + (blind * 3 - 5 + floor % 3) * w / 16;
+      for (let slat = 0; slat < 10; slat++)
+        bb(MAT.coping, bx, y + 3.64 - slat * .13, z + d / 2 - .38, w / 16 - .1, .045, .12);
+    }
+    // Slabs surround the central atrium so the depth and opposite gallery remain visible.
+    for (const side of [-1, 1]) {
+      litGallery(y, side, floor);
+      bb(MAT.white, x, y + .18, z + side * (d / 4 + 2), w - .8, .36, d / 2 - 4);
+      bb(MAT.white, x + side * (w / 4 + 2), y + .18, z, w / 2 - 4, .36, 8);
+      for (let bay = -2; bay <= 2; bay++) {
+        studyTable(x + bay * 6.4, y + .36, z + side * (d / 2 - 3.2));
+        if (bay !== 0) studyTable(x + side * (w / 2 - 3.4), y + .36, z + bay * 5);
+      }
+      for (const dz of [3.2, 8.4]) {
+        mesh(new THREE.BoxGeometry(w-6,.085,.23),readingLamp,x,y+3.68,z+side*(d/2-dz),false);
+      }
+      const soffit = mesh(new THREE.PlaneGeometry(w-1,d/2-4.1),galleryMaterials[(floor+1)%3],
+        x,y+3.99,z+side*(d/4+2),false);
+      soffit.rotation.x = Math.PI/2;
+    }
+    for (const dx of [-8, 8]) {
+      bb(readingOak, x + dx, y + 1.45, z, .65, 2.2, 8);
+      for (let shelf = 1; shelf <= 4; shelf++) {
+        const height = y + .36 + shelf * .47;
+        bb(readingOak, x + dx, height, z, .88, .055, 8.15);
+        for (const side of [-1,1]) {
+          const spines = mesh(new THREE.PlaneGeometry(7.85,.40),books,x+dx+side*.36,height+.225,z,false);
+          spines.rotation.y = side*Math.PI/2;
+        }
+      }
+    }
+    for (const side of [-1, 1]) {
+      bb(MAT.frame, x, y + .23, z + side * d / 2, w, .4, .18);
+      bb(MAT.frame, x + side * w / 2, y + .23, z, .18, .4, d);
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16 - .5;
+      bb(MAT.steel, x + t * (w - 1.2), 12, z + side * (d / 2 - .62), .1, 24, .16);
+      bb(MAT.steel, x + side * (w / 2 - .62), 12, z + t * (d - 1.2), .16, 24, .1);
+    }
+    for (const dx of [-12, 0, 12]) bb(MAT.white, x + dx, 12, z + side * 14, .44, 24, .44);
+    mesh(new THREE.BoxGeometry(w, .34, d / 2 - 4), readingCeiling,
+      x, 24, z + side * (d / 4 + 2));
+    mesh(new THREE.BoxGeometry(w / 2 - 4, .34, 8), readingCeiling,
+      x + side * (w / 4 + 2), 24, z);
+  }
+  mesh(new THREE.BoxGeometry(8, .12, 8), clearFacade, x, 24, z, false);
+  for (const dz of [-2, 0, 2]) bb(MAT.frame, x + w / 2, 1.65, z + dz, .19, 3.3, .1);
+  facadeSign('LIV', x + w / 2 + .12, 3.65, z, Math.PI / 2, 5);
+  addAO(x, z, w, d);
+  addRect(x, z, w, d, libraryHeight);
+}
+addLoc({ id: 'lib', zone: '学术', icon: '📚', color: '#e3edf5', name: 'LIV 图书馆', de: 'Bibliothek',
+  x: RL.x, z: RL.z, h: libraryHeight + 3, r: 26, entry: [RL.x + RL.w / 2 + 2, RL.z],
+  desc: '六层阅览室围绕中庭展开。沿广场走过玻璃转角，可以看到临窗的长桌、书架和夜间的阅读灯。',
+  insp: 'Bildungscampus Heilbronn · Bibliothek LIV', meshes: [libSkin] });
+
+/* ================= MENSA: the split green roof and sunken dining court ================= */
 const closedCurve = (ctrl, perSeg = 10) => { const c = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal'), n = ctrl.length, out = [];
   for (let i = 0; i < n; i++) for (let k = 0; k < perSeg; k++) { const v = c.getPoint((i + k / perSeg) / n); out.push([v.x, v.z]); } return out; };
 const segDist = (x, z, line) => { let best = { d: 1e9, t: 0 }, acc = 0; const L = [];
@@ -630,39 +809,65 @@ const segDist = (x, z, line) => { let best = { d: 1e9, t: 0 }, acc = 0; const L 
   for (let i = 1; i < line.length; i++) { const [ax, az] = line[i - 1], vx = line[i][0] - ax, vz = line[i][1] - az, l2 = vx * vx + vz * vz || 1, t = clamp(((x - ax) * vx + (z - az) * vz) / l2, 0, 1), d = Math.hypot(x - ax - vx * t, z - az - vz * t);
     if (d < best.d) best = { d, t: (acc + L[i - 1] * t) / tot }; acc += L[i - 1]; } return best; };
 // big hill outline (closed), first three control points = the facade, south → north
-const BIG_CTRL = pxPoly([[555, 978], [562, 918], [558, 858], [540, 813], [490, 800], [420, 803], [360, 813], [350, 848], [345, 908], [348, 978], [370, 1028], [410, 1046], [480, 1043], [535, 1023]]);
-const BIG = closedCurve(BIG_CTRL), PER = 10, FAC = BIG.slice(0, 2 * PER + 1), BACK = BIG.slice(2 * PER).concat([BIG[0]]);
+const planCurve = points => closedCurve(points.map(([x, y]) => mensaPlan(x, y)));
+const BIG = planCurve([[304,837],[365,805],[414,747],[436,685],[436,649],[427,615],[402,595],[347,593],[289,606],[245,637],[223,682],[217,739],[227,789],[251,821]]);
+const PER = 10, FAC = BIG.slice(0, 4 * PER + 1), BACK = BIG.slice(4 * PER).concat([BIG[0]]);
 const HLIP = t => .3 + 4.4 * Math.pow(Math.sin(Math.PI * clamp(t, 0, 1)), .6);
 const bigRaw = (x, z) => { const f = segDist(x, z, FAC), b = segDist(x, z, BACK), w = b.d / (b.d + f.d + 1e-6); return .15 + HLIP(f.t) * Math.pow(w, 1.15); };
-const SMALL = closedCurve(pxPoly([[305, 878], [338, 890], [352, 935], [345, 985], [312, 1006], [272, 998], [258, 950], [266, 900]]));
-const SMALL_C = PX(305, 942);
+const SMALL = planCurve([[406,865],[413,817],[444,780],[485,759],[524,756],[551,769],[564,794],[556,826],[530,854],[487,874],[437,878]]);
+const SMALL_C = mensaPlan(478, 816);
 // light 3×3 blur of the height fields (removes the crease along the distance-field ridge)
 const blurH = f => (x, z) => { let s = 0; for (const dx of [-1.6, 0, 1.6]) for (const dz of [-1.6, 0, 1.6]) s += f(x + dx, z + dz); return s / 9; };
-const SMALL_LOOP = SMALL.concat([SMALL[0]]);
-const smallRaw = (x, z) => { const b = segDist(x, z, SMALL_LOOP).d; return .15 + 2.5 * (1 - Math.pow(1 - clamp(b / 7, 0, 1), 2)); };
+const kitchenFront = SMALL.slice(0, 41), kitchenBack = SMALL.slice(40).concat([SMALL[0]]);
+const smallRaw = (x, z) => {
+  const front = segDist(x, z, kitchenFront), back = segDist(x, z, kitchenBack);
+  return .14 + .79 * HLIP(front.t) * back.d / (front.d + back.d + .001);
+};
 const bigH = blurH(bigRaw), smallH = blurH(smallRaw);
 // lawn mesh: rings shrinking from the outline to an inner centre (both hills are star-shaped around it)
-function hillMesh(outline, c, hf, rings = 16) {
+const roofTurf = scannedSurface('lawn', 2.51, grassTex, .63);
+roofTurf.vertexColors = true;
+roofTurf.roughness = .98;
+function hillMesh(outline, c, hf, rings = 16, courtyard = false) {
   const n = outline.length, pos = [], uv = [], idx = [];
-  for (let k = 0; k < rings; k++) { const f = 1 - k / rings;
-    for (let i = 0; i < n; i++) { const x = c[0] + (outline[i][0] - c[0]) * f, z = c[1] + (outline[i][1] - c[1]) * f; pos.push(x, hf(x, z), z); uv.push(x, -z); } }
+  for (let k = 0; k < rings; k++) { const f = courtyard ? 1 - k / (rings - 1) : 1 - k / rings;
+    for (let i = 0; i < n; i++) { const [ox, oz] = outline[i];
+      const inner = courtyard ? courtEdge(Math.atan2(oz - c[1], ox - c[0])) : c;
+      const x = inner[0] + (ox - inner[0]) * f, z = inner[1] + (oz - inner[1]) * f; pos.push(x, hf(x, z), z); uv.push(x, -z); } }
   const ctr = rings * n; pos.push(c[0], hf(c[0], c[1]), c[1]); uv.push(c[0], -c[1]);
   let area = 0; for (let i = 0; i < n; i++) { const [x1, z1] = outline[i], [x2, z2] = outline[(i + 1) % n]; area += x1 * z2 - x2 * z1; }
   const tri = (a, b, c2) => area > 0 ? idx.push(a, c2, b) : idx.push(a, b, c2);
   for (let k = 0; k < rings; k++) for (let i = 0; i < n; i++) { const a = k * n + i, b = k * n + (i + 1) % n;
-    if (k < rings - 1) { const c2 = a + n, d = b + n; tri(a, b, c2); tri(b, d, c2); } else tri(a, b, ctr); }
+    if (k < rings - 1) { const c2 = a + n, d = b + n; tri(a, b, c2); tri(b, d, c2); } else if (!courtyard) tri(a, b, ctr); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, worldTex(grassTex, 12, { roughness: 1 })); m.receiveShadow = true; scene.add(m); return m;
+  const colors = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i], z = pos[i+2];
+    const swath = .5 + .5 * Math.sin(x*.88 + z*.32 + .3*Math.sin(z*.26));
+    const wear = .5 + .5 * Math.sin(x*.23-z*.21)*Math.cos(z*.39);
+    colors.push(.77+.11*swath+.07*wear, .8+.13*swath, .73+.08*wear);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
+  const m = new THREE.Mesh(g, roofTurf); m.castShadow = m.receiveShadow = true; scene.add(m); return m;
 }
-const bigHill = hillMesh(BIG, PX(452, 925), bigH), smallHill = hillMesh(SMALL, SMALL_C, smallH, 12);
+const bigHill = hillMesh(BIG, courtCenter, bigH, 20, true), smallHill = hillMesh(SMALL, SMALL_C, smallH, 12);
 // stone curb around both hills (except under the lip)
 function curb(line, hf) { const pos = [], idx = [];
   line.forEach(([x, z], i) => { pos.push(x, -.02, z, x, hf(x, z) + .02, z); if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, std('#cfcbc3', { roughness: .8, side: THREE.DoubleSide })); m.userData.static = true; m.receiveShadow = true; scene.add(m); }
-curb(BACK, bigH); curb(SMALL.concat([SMALL[0]]), smallH);
+curb(BACK, bigH); curb(kitchenBack, smallH);
+for (let i = 1; i < kitchenFront.length; i++) {
+  const [ax, az] = kitchenFront[i-1], [bx, bz] = kitchenFront[i];
+  const x = (ax + bx)/2, z = (az + bz)/2, h = smallH(x,z), length = Math.hypot(bx-ax,bz-az);
+  const panel = mesh(new THREE.BoxGeometry(length+.015, h, .09), clearFacade, x,h/2,z,false);
+  panel.rotation.y = -Math.atan2(bz-az,bx-ax);
+  bb(MAT.coping,x,h-.06,z,length+.03,.16,.28,null,panel.rotation.y);
+  if (i % 3 === 0) bb(MAT.frame,x,h/2,z,.08,h,.08);
+  COLL.push({t:'o', cx:x, cz:z, ax:(bx-ax)/length, az:(bz-az)/length, hl:length/2, hw:.12, top:h-.4});
+}
 // facade: white fascia at the lip, soffit, recessed glass wall with mullions, dark interior behind, glass balustrade on top
-{ const FH = .35, IN = .9, BK = 3.2, fasc = [], glass = [], soff = [], back = [], rail = [];
+{ const FH = .35, IN = .9, BK = 5.2, fasc = [], glass = [], soff = [], back = [], rail = [];
   const inward = i => { const a = FAC[Math.max(0, i - 1)], b = FAC[Math.min(FAC.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); return [dz / l, -dx / l]; };
   // make sure "inward" points into the hill
   const [tx, tz] = inward(PER), probe = [FAC[PER][0] + tx * 3, FAC[PER][1] + tz * 3], sgn = inPoly(probe[0], probe[1], BIG) ? 1 : -1;
@@ -674,8 +879,16 @@ curb(BACK, bigH); curb(SMALL.concat([SMALL[0]]), smallH);
     quad(soff, at(0, 0, H[0] - FH), at(0, IN, H[0] - FH), at(1, IN, H[1] - FH), at(1, 0, H[1] - FH));
     if (H[0] > 1.1 && H[1] > 1.1) {
       quad(glass, at(0, IN, 0), at(1, IN, 0), at(1, IN, H[1] - FH), at(0, IN, H[0] - FH));
-      quad(back, at(0, BK, 0), at(1, BK, 0), at(1, BK, H[1] - FH), at(0, BK, H[0] - FH));
-      quad(soff, at(0, IN, H[0] - FH), at(0, BK, H[0] - FH), at(1, BK, H[1] - FH), at(1, IN, H[1] - FH));
+      if (i % 5 === 0 && H[0] > 2.4) {
+        const [tx, , tz] = at(0, 2.9, 0);
+        studyTable(tx, .05, tz);
+      }
+      const underside = j => {
+        const [x, , z] = at(j, BK, 0);
+        return bigH(x, z) - FH;
+      };
+      quad(back, at(0, BK, 0), at(1, BK, 0), at(1, BK, underside(1)), at(0, BK, underside(0)));
+      quad(soff, at(0, IN, H[0] - FH), at(0, BK, underside(0)), at(1, BK, underside(1)), at(1, IN, H[1] - FH));
       quad(rail, at(0, .15, H[0]), at(1, .15, H[1]), at(1, .15, H[1] + 1), at(0, .15, H[0] + 1));
       if (i % 3 === 0) { const [x, , z] = at(0, IN - .05, 0); bb(MAT.frame, x, (H[0] - FH) / 2, z, .08, H[0] - FH, .08); }
       // walls of the hill can't be walked through at ground level
@@ -684,8 +897,8 @@ curb(BACK, bigH); curb(SMALL.concat([SMALL[0]]), smallH);
     } }
   const build = (arr, mat, cast = false) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData.static = true; m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m; };
   build(fasc, std('#ecebe6', { roughness: .45, side: THREE.DoubleSide }), true); build(soff, std('#dcdad4', { roughness: .6, side: THREE.DoubleSide }));
-  const hall = new THREE.MeshStandardMaterial({ color: '#3a3f44', roughness: .8, emissive: new THREE.Color('#ffd9a8'), emissiveIntensity: 0, side: THREE.DoubleSide }); nightMats.push({ m: hall, k: .5 });
-  build(back, hall); var mensaGlass = build(glass, new THREE.MeshPhysicalMaterial({ color: '#9fb9c2', metalness: .3, roughness: .05, transparent: true, opacity: .45, side: THREE.DoubleSide, depthWrite: false }));
+  const hall = new THREE.MeshStandardMaterial({ color: '#ae9a80', roughness: .8, emissive: new THREE.Color('#ffd9a8'), emissiveIntensity: 0, side: THREE.DoubleSide }); nightMats.push({ m: hall, k: .5 });
+  build(back, hall); build(glass, new THREE.MeshPhysicalMaterial({ color: '#c4d2cb', metalness: .15, roughness: .07, transparent: true, opacity: .22, side: THREE.DoubleSide, depthWrite: false }));
   build(rail, MAT.railGlass);
 }
 SURF.push({ t: 'hill', pts: BIG, h: bigH }, { t: 'hill', pts: SMALL, h: smallH });
@@ -700,16 +913,40 @@ WALK.push(bigHill, smallHill);
   mesh(new THREE.BoxGeometry(.04, 1.05, wz), MAT.railGlass, SW.x0, .55, cz, false);
   mesh(new THREE.BoxGeometry(.06, 1.05, wz), MAT.steel, SW.x1 - .1, .55, cz, false);              // closed gate at the top of the stairs
   COLL.push({ t: 'r', minX: SW.x0 - .2, maxX: SW.x1, minZ: SW.z0 - .2, maxZ: SW.z1 + .2, top: 99 }); }
-// oval light well on the plaza (as in the photo): glass balustrade around an opening down into the hall
-{ const ell = (r, h, mat, y, side) => { const g = new THREE.CylinderGeometry(1, 1, h, 48, 1, true); const m = new THREE.Mesh(g, mat); m.scale.set(LW.rx + r, 1, LW.rz + r); m.position.set(LW.c[0], y, LW.c[1]); m.userData.static = true; scene.add(m); return m; };
-  ell(0, LW.depth, std('#d9d6cf', { roughness: .8, side: THREE.BackSide }), -LW.depth / 2);
-  ell(0, 1.1, MAT.railGlass, .55); ell(.02, .06, MAT.steel, 1.1);
-  const fl = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshStandardMaterial({ color: '#cbbfa8', roughness: .7, emissive: new THREE.Color('#ffdcb0'), emissiveIntensity: 0 })); nightMats.push({ m: fl.material, k: .5 });
-  fl.rotation.x = -Math.PI / 2; fl.scale.set(LW.rx, LW.rz, 1); fl.position.set(LW.c[0], -LW.depth + .01, LW.c[1]); scene.add(fl);
-  for (const [dx, dz] of [[-1.2, -3], [1.1, -.6], [-.9, 2], [1, 3.6]]) { mesh(new THREE.BoxGeometry(1.4, .75, .8), MAT.white, LW.c[0] + dx, -LW.depth + .38, LW.c[1] + dz, false); }
-  COLL.push({ t: 'p', pts: Array.from({ length: 24 }, (_, i) => [LW.c[0] + Math.cos(i / 24 * 6.283) * (LW.rx + .2), LW.c[1] + Math.sin(i / 24 * 6.283) * (LW.rz + .2)]), top: 99 }); }
+// Glazed courtyard: the roof opening follows the same terrain height as the walkable lawn.
+{
+  const bottom = -4.4, panes = [], railing = [], cap = [];
+  function panel(vertices, a, b, loA, loB, hiA, hiB) {
+    vertices.push(a[0],loA,a[1], b[0],loB,b[1], b[0],hiB,b[1],
+      a[0],loA,a[1], b[0],hiB,b[1], a[0],hiA,a[1]);
+  }
+  for (let i = 0; i < courtPlan.length; i++) {
+    const a = courtPlan[i], b = courtPlan[(i + 1) % courtPlan.length];
+    const ha = bigH(...a), hb = bigH(...b);
+    panel(panes, a,b,bottom,bottom,ha,hb);
+    panel(railing, a,b,ha,hb,ha+1.05,hb+1.05);
+    panel(cap, a,b,ha+1.02,hb+1.02,ha+1.08,hb+1.08);
+    if (i % 5 === 0) bb(MAT.steel, a[0], (ha + bottom) / 2, a[1], .09, ha - bottom, .09);
+  }
+  for (const [vertices, material] of [[panes, clearFacade], [railing, MAT.railGlass], [cap, MAT.steel]]) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    geometry.computeVertexNormals();
+    const surface = material.clone();
+    surface.side = THREE.DoubleSide;
+    mesh(geometry, surface, 0, 0, 0, false);
+  }
+  const [x,z] = courtCenter;
+  mesh(new THREE.BoxGeometry(23,.25,26), MAT.white, x,bottom-.125,z);
+  for (const side of [-1,1]) {
+    bb(MAT.timber, x + side * 11,bottom+2,z,.2,4,26);
+    for (const dz of [-3,0,3]) studyTable(x + side * 7.3,bottom,z+dz);
+    for (const dx of [-3,0,3]) studyTable(x+dx,bottom,z+side*8.6);
+  }
+  COLL.push({ t: 'p', pts: courtPlan, top: 99 });
+}
 // glass lift at the south-east corner (to the hall below; closed for now)
-const LFT = PX(530, 1003);
+const LFT = mensaPlan(510, 684);
 { mesh(new THREE.BoxGeometry(2.6, 3.4, 2.6), MAT.linkGlass, LFT[0], 1.7, LFT[1]);
   for (const [x, z] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) bb(MAT.steel, LFT[0] + x, 1.7, LFT[1] + z, .12, 3.4, .12);
   bb(MAT.steel, LFT[0], 3.45, LFT[1], 2.8, .15, 2.8); addRect(LFT[0], LFT[1], 2.8, 2.8, 99); }
@@ -718,9 +955,8 @@ const umbCols = ['#e9e4d8', '#e9e4d8', '#2f6a99'];
 for (const [px, py] of [[270, 800], [300, 790], [330, 812], [282, 836], [262, 860]]) { const [tx, tz] = PX(px, py);
   mesh(new THREE.CylinderGeometry(.6, .6, .06, 14), MAT.white, tx, .78, tz); bb(MAT.metal, tx, .4, tz, .08, .8, .08);
   mesh(new THREE.ConeGeometry(2.3, .8, 8), std(umbCols[(px + py) % 3], { roughness: .9 }), tx, 2.75, tz); bb(MAT.metal, tx, 1.6, tz, .06, 2.4, .06); addRect(tx, tz, 1.4, 1.4, 1); }
-const RM = R(372, 806, 538, 1026);   // footprint of the underground hall (dashed on the site plan)
-addLoc({ id: 'mensa', zone: '学生生活', icon: '🍝', color: '#dcebd2', name: 'Mensa 食堂', de: 'Mensa', x: PX(455, 925)[0], z: PX(455, 925)[1], h: 9, r: 28, entry: E(588, 878),
-  desc: '2020 年启用，Auer Weber 设计。两座有机曲线的草坡从铺装的校园广场上升起，可以直接走上去坐着晒太阳；餐厅和厨房藏在大草坡下面，500 多个座位。大草坡东侧翘起一道薄薄的边檐，下面是一整段弧形玻璃立面；旁边的开放楼梯和东南角的玻璃电梯通往地下大厅，广场上的椭圆形玻璃采光井把阳光引进去。（室内参观还没做）',
+addLoc({ id: 'mensa', zone: '学生生活', icon: '🍝', color: '#dcebd2', name: 'Mensa 食堂', de: 'Mensa', x: mensaPlan(376, 760)[0], z: mensaPlan(376, 760)[1], h: 9, r: 28, entry: mensaPlan(405, 780),
+  desc: '2020 年启用，Auer Weber 设计。斜向通道分开两片可步行的草坡。沿弧形玻璃立面走向入口，或从大草坡的庭院栏杆向下看，可以望见地下用餐层的桌椅。',
   insp: 'Auer Weber · Mensa Bildungscampus Heilbronn', meshes: [bigHill, smallHill] });
 
 // Research tower with Selected floors
@@ -1000,16 +1236,31 @@ const stone = stoneTextures();
 const stoneMat = (len, hh) => { const m = stone.map.clone(), e = stone.emissiveMap.clone(); m.needsUpdate = e.needsUpdate = true; m.repeat.set(len / 26, hh / 16); e.repeat.copy(m.repeat);
   const nm = ASHLAR.normal.clone(); nm.needsUpdate = true; nm.repeat.set(len / 2, hh / 2);
   const mat = std('#ffffff', { map: m, emissiveMap: e, normalMap: nm, normalScale: new THREE.Vector2(.6, .6), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0, roughness: .92 }); nightMats.push({ m: mat, k: 1.2 }); return mat; };
+const historicSlate = scannedSurface('slate', 4.2, gravelTex, .92, true);
+historicSlate.color.set('#abb9c5');
+historicSlate.roughness = .92;
+// Lay courses along each eave, with the second coordinate measured UP the slope in metres.
+function roofUV(geometry) {
+  const pos = geometry.attributes.position, normal = geometry.attributes.normal, uv = geometry.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = normal.getX(i), nz = normal.getZ(i), horizontal = Math.hypot(nx,nz);
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (horizontal < .001) uv.setXY(i,x,z);
+    else uv.setXY(i,(x*nz-z*nx)/horizontal,y/horizontal);
+  }
+  return geometry;
+}
 function stoneBlock(r, h, roofH, ridgeAlongZ) {
   const m = mesh(new THREE.BoxGeometry(r.w, h, r.d), [stoneMat(r.d, h), stoneMat(r.d, h), MAT.sandstone, MAT.sandstone, stoneMat(r.w, h), stoneMat(r.w, h)], r.x, h / 2, r.z);
   const span = ridgeAlongZ ? r.w : r.d, len = ridgeAlongZ ? r.d : r.w;
   const gs = new THREE.Shape(); gs.moveTo(-span / 2 - .6, 0); gs.lineTo(0, roofH); gs.lineTo(span / 2 + .6, 0); gs.closePath();
   const rg = new THREE.ExtrudeGeometry(gs, { depth: len + 1, bevelEnabled: false }); rg.translate(0, 0, -(len + 1) / 2); if (!ridgeAlongZ) rg.rotateY(Math.PI / 2);
-  const roof = mesh(rg, MAT.slate, r.x, h, r.z);
+  const roof = mesh(roofUV(rg), historicSlate, r.x, h, r.z);
+  bb(MAT.coping, r.x, h + roofH + .04, r.z, ridgeAlongZ ? .24 : len + 1, .14, ridgeAlongZ ? len + 1 : .24);
   bb(MAT.sandstone, r.x, h - .3, r.z, r.w + .6, .6, r.d + .6); bb(MAT.sandstone, r.x, .45, r.z, r.w + .5, .9, r.d + .5); addAO(r.x, r.z, r.w, r.d);
   return [m, roof];
 }
-function hipRoof(x, z, s, y, h) { const c = mesh(new THREE.ConeGeometry(s * .72, h, 4), MAT.slate, x, y + h / 2, z); c.rotation.y = Math.PI / 4; return c; }
+function hipRoof(x, z, s, y, h) { const roof = new THREE.ConeGeometry(s * .72, h, 4).toNonIndexed(); roof.computeVertexNormals(); const c = mesh(roofUV(roof), historicSlate, x, y + h / 2, z); c.rotation.y = Math.PI / 4; return c; }
 // Clock tower main building (N-S)
 const RCT = R(1120, 1320, 1220, 1670);
 const [ctBlock, ctRoof] = stoneBlock(RCT, 17, 8, true);
@@ -1044,18 +1295,114 @@ for (const [r, alongZ] of wings) { const [m, rf] = stoneBlock(r, 10, 5, alongZ);
 bb(MAT.sandstone, (CLW.ix1 + CLW.x1) / 2, 7.5, gateZ, CLW.x1 - CLW.ix1, 5, 5.4);
 flat((CLW.ix1 + CLW.x1) / 2 + 4, gateZ, CLW.x1 - CLW.ix1 + 8, 4, worldTex(gravelTex, 6), .082);
 for (const [x, z] of [[CLW.x0 + 6, CLW.z0 + 6], [CLW.x1 - 6, CLW.z0 + 6], [CLW.x0 + 6, CLW.z1 - 6], [CLW.x1 - 6, CLW.z1 - 6]]) { bb(MAT.sandstone, x, 7, z, 12, 14, 12); hipRoof(x, z, 12.5, 14, 7); }
-const court = flat((CLW.ix0 + CLW.ix1) / 2, (CLW.iz0 + CLW.iz1) / 2, CLW.ix1 - CLW.ix0 - 6, CLW.iz1 - CLW.iz0 - 6, lawnMat(), .07);
-flat((CLW.ix0 + CLW.ix1) / 2, (CLW.iz0 + CLW.iz1) / 2, 3, CLW.iz1 - CLW.iz0, worldTex(gravelTex, 6), .08);
-flat((CLW.ix0 + CLW.ix1) / 2, (CLW.iz0 + CLW.iz1) / 2, CLW.ix1 - CLW.ix0, 3, worldTex(gravelTex, 6), .081);
 const CCX = (CLW.ix0 + CLW.ix1) / 2, CCZ = (CLW.iz0 + CLW.iz1) / 2;
-const colIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.3, .36, 4.2, 10), MAT.sandstone, 120); let ci = 0;
-for (let x = CLW.ix0 + 1.5; x < CLW.ix1 - 1; x += 3) for (const z of [CLW.iz0 + 1.2, CLW.iz1 - 1.2]) { dummy.position.set(x, 2.1, z); dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); colIM.setMatrixAt(ci++, dummy.matrix); }
-for (let z = CLW.iz0 + 4, k = 0; z < CLW.iz1 - 2; z += 3) for (const x of [CLW.ix0 + 1.2, CLW.ix1 - 1.2]) { if (x > CCX && Math.abs(z - gateZ) < 2.4) continue; dummy.position.set(x, 2.1, z); dummy.updateMatrix(); colIM.setMatrixAt(ci++, dummy.matrix); }
-colIM.count = ci; colIM.castShadow = true; scene.add(colIM);
-for (const [x0, x1, z0, z1] of [[CLW.ix0, CLW.ix1, CLW.iz0, CLW.iz0 + 2.6], [CLW.ix0, CLW.ix1, CLW.iz1 - 2.6, CLW.iz1], [CLW.ix0, CLW.ix0 + 2.6, CLW.iz0, CLW.iz1], [CLW.ix1 - 2.6, CLW.ix1, CLW.iz0, CLW.iz1]]) bb(MAT.terracotta || MAT.slate, (x0 + x1) / 2, 4.5, (z0 + z1) / 2, x1 - x0, .4, z1 - z0);
-mesh(new THREE.CylinderGeometry(2.2, 2.4, .9, 20), MAT.sandstone, CCX, .45, CCZ); mesh(new THREE.CylinderGeometry(1.9, 1.9, .1, 20), waterMat, CCX, .86, CCZ, false);
-addRect(CCX, CCZ, 4.8, 4.8, 2);
-for (const [dx, dz] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) bb(MAT.hedge, CCX + dx, .5, CCZ + dz, 6, 1, 6);
+const courtWidth = CLW.ix1 - CLW.ix0, courtDepth = CLW.iz1 - CLW.iz0;
+const turf = scannedSurface('lawn', 2.51, grassTex, .55);
+const court = flat(CCX,CCZ,courtWidth-6,courtDepth-6,turf,.07);
+flat(CCX,CCZ,3,courtDepth,campusPave.material,.08);
+flat(CCX,CCZ,courtWidth,3,campusPave.material,.081);
+
+// Shallow segmental arches cast scalloped shadows across the cloister paving.
+const pierStone = std('#bcaa8f',{map:ASHLAR.map, roughness:.86});
+const archShapes = new Map();
+function cloisterRun(x,z,length,alongZ,side,gate) {
+  const bays = Math.round(length/3), pitch = length/bays, span = pitch/2;
+  const archKey = pitch.toFixed(3);
+  if (!archShapes.has(archKey)) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-span,0); shape.lineTo(-span,1.18); shape.lineTo(span,1.18); shape.lineTo(span,0);
+    shape.lineTo(span-.24,0); shape.absellipse(0,0,span-.24,.91,0,Math.PI,false);
+    shape.lineTo(-span,0);
+    const geo = new THREE.ExtrudeGeometry(shape,{depth:.47,bevelEnabled:false,curveSegments:12});
+    geo.translate(0,0,-.235); archShapes.set(archKey,geo);
+  }
+  for(let i=0;i<=bays;i++) {
+    const t=i*pitch-length/2, px=x+(alongZ?0:t), pz=z+(alongZ?t:0);
+    if(gate && Math.abs(pz-gateZ)<2.4) continue;
+    if(!alongZ || (i>0 && i<bays)) {
+      bb(pierStone,px,.18,pz,.72,.36,.72);
+      mesh(new THREE.CylinderGeometry(.235,.31,2.77,12),pierStone,px,1.74,pz);
+      bb(pierStone,px,3.10,pz,.66,.23,.66);
+      addAO(px,pz,1.18,1.18);
+    }
+    const mid=t+span;
+    if(i===bays || (gate && Math.abs(z+mid-gateZ)<3.8)) continue;
+    const arch=mesh(archShapes.get(archKey),pierStone,x+(alongZ?0:mid),3.20,z+(alongZ?mid:0));
+    if(alongZ) arch.rotation.y=Math.PI/2;
+  }
+  const cover=mesh(new THREE.BoxGeometry(alongZ?2.85:length+.6,.18,alongZ?length+.6:2.85),
+    historicSlate,x+(alongZ?side*.15:0),4.56,z+(alongZ?0:side*.15));
+  boxUV(cover.geometry);
+  if(alongZ) cover.rotation.z=side*.16; else cover.rotation.x=-side*.16;
+  const shade=canvasTex(64,64,(g,w,h)=>{
+    const gradient=g.createLinearGradient(0,0,0,h);
+    gradient.addColorStop(0,'rgba(39,30,22,.48)'); gradient.addColorStop(1,'rgba(39,30,22,0)');
+    g.fillStyle=gradient; g.fillRect(0,0,w,h);
+  });
+  const shadow=mesh(new THREE.PlaneGeometry(length,3.6),new THREE.MeshBasicMaterial({
+    map:shade,transparent:true,depthWrite:false}),x,.119,z,false);
+  shadow.rotation.order='YXZ'; shadow.rotation.x=-Math.PI/2;
+  shadow.rotation.y=alongZ ? -side*Math.PI/2 : side>0 ? Math.PI : 0;
+}
+for(const side of [-1,1]) {
+  cloisterRun(CCX, CCZ+side*(courtDepth/2-1.25),courtWidth-2.5,false,side,false);
+  cloisterRun(CCX+side*(courtWidth/2-1.25),CCZ,courtDepth-2.5,true,side,side>0);
+}
+
+// Two sheltered lanterns light the near stone and pavement with distance falloff at night.
+const cloisterLamps = [];
+const lanternGlass = std('#d5c7aa',{emissive:'#ffbc72',emissiveIntensity:0,roughness:.48});
+nightMats.push({m:lanternGlass,k:2.6});
+for (const side of [-1,1]) {
+  const x = CCX + side*4.5, z = CCZ + side*(courtDepth/2-.65);
+  bb(MAT.frame,x,3.54,z,.08,.42,.08);
+  mesh(new THREE.CylinderGeometry(.13,.21,.43,6),lanternGlass,x,3.15,z,false);
+  bb(MAT.frame,x,3.39,z,.40,.09,.40);
+  bb(MAT.frame,x,2.91,z,.38,.08,.38);
+  const light = new THREE.PointLight('#ffbc77',0,8,2);
+  light.position.set(x,3.1,z-side*.28); scene.add(light); cloisterLamps.push(light);
+}
+
+// A recessed water surface and a turned stone coping give the well a readable inside edge.
+const wellProfile=[[1.63,.19],[2.12,.19],[2.17,.35],[2.03,.43],[2.03,.8],[2.18,.88],
+  [2.18,1.03],[2.09,1.12],[1.69,1.12],[1.60,1.03],[1.60,.45]];
+mesh(new THREE.LatheGeometry(wellProfile.map(([r,y])=>new THREE.Vector2(r,y)),56),pierStone,CCX,0,CCZ);
+mesh(new THREE.CylinderGeometry(1.63,1.63,.06,48),waterMat,CCX,.59,CCZ,false);
+addAO(CCX,CCZ,4.35,4.35);
+addRect(CCX,CCZ,4.8,4.8,2);
+
+// Small gaps cut into clump silhouettes; mipmapping averages the leaf detail at map scale.
+const leafyTexture = canvasTex(256,256,(g,w,h) => {
+  g.fillStyle = '#8b9274'; g.fillRect(0,0,w,h);
+  for (let i=0; i<6800; i++) {
+    const v = Math.floor(72 + detailRandom()*156);
+    g.fillStyle = 'rgb('+v+','+Math.min(255,v+9)+','+Math.round(.85*v)+')';
+    g.beginPath(); g.ellipse(detailRandom()*w,detailRandom()*h,2.4,1.3,detailRandom()*Math.PI,0,Math.PI*2); g.fill();
+  }
+  g.globalCompositeOperation = 'destination-out';
+  for(let i=0;i<580;i++) {
+    g.beginPath(); g.ellipse(detailRandom()*w,detailRandom()*h,1+detailRandom()*2.2,1.6,detailRandom()*3,0,Math.PI*2); g.fill();
+  }
+});
+// Dense overlapping leaf clusters soften the perimeter of each formal planting bed.
+const leafCluster=new THREE.IcosahedronGeometry(1,1);
+const beds=new THREE.InstancedMesh(leafCluster,std('#d5ceab',{map:leafyTexture,alphaTest:.4,roughness:.96}),4*100);
+let shrubIndex=0;
+for(const dx of [-8,8]) for(const dz of [-8,8]) {
+  const bx=CCX+dx,bz=CCZ+dz;
+  bb(MAT.timber,bx,.16,bz,6.35,.20,6.35);
+  addAO(bx,bz,6.1,6.1);
+  for(let row=0;row<10;row++) for(let col=0;col<10;col++) {
+    const px=bx+(col-4.5)*.57, pz=bz+(row-4.5)*.57;
+    const edge=Math.min(col,row,9-col,9-row);
+    dummy.position.set(px+(detailRandom()-.5)*.21,.43+Math.min(1,edge)*.12,pz+(detailRandom()-.5)*.21);
+    dummy.scale.set(.47+detailRandom()*.15,.38+detailRandom()*.26,.48+detailRandom()*.14);
+    dummy.rotation.set(0,detailRandom()*6,0); dummy.updateMatrix();
+    beds.setMatrixAt(shrubIndex,dummy.matrix);
+    beds.setColorAt(shrubIndex++,new THREE.Color().setHSL(.22+detailRandom()*.035,.35,.095+detailRandom()*.075));
+  }
+}
+beds.castShadow=beds.receiveShadow=true; scene.add(beds);
 WALK.push(court);
 addLoc({ id: 'cloister', zone: '历史核心', icon: '⛲', color: '#efe4cc', name: '回廊庭院', de: 'Kreuzgang', x: CCX, z: CCZ, h: 16, r: 32, entry: [CCX, CCZ + 6],
   desc: '四翼砂岩楼围成的方形庭院，四角是带尖顶的角楼，内侧一圈石柱回廊。从东面的拱门进去，中间是一口古井和四块修剪整齐的绿篱。', insp: '欧洲老牌大学的修道院式回廊', meshes: [...cloMeshes, court] });
@@ -1150,9 +1497,10 @@ lawnTree('central', 26, 3); lawnTree('south', 22, 3); lawnTree('dormCourt', 8, 4
 for (let i = 0; i < 1500; i++) { const x = rr(BOUND.x0, BOUND.x1), z = rr(BOUND.z0, BOUND.z1); if (rnd() < .06) tryTree(x, z, 5); }
 const trunkGeo = new THREE.CylinderGeometry(.22, .38, 1, 7); trunkGeo.translate(0, .5, 0);
 const trunkMat = std('#5f4c3b'), leafMat = std('#ffffff', { roughness: .85 });
+const deciduousLeaves = std('#d4d7b6',{map:leafyTexture, alphaTest:.44, roughness:1});
 const trunkIM = new THREE.InstancedMesh(trunkGeo, trunkMat, trees[0].length + trees[1].length + trees[2].length); let ti = 0;
 const col = new THREE.Color();
-TREE_TYPES.forEach((T, k) => { const im = new THREE.InstancedMesh(T.crown, leafMat, Math.max(1, trees[k].length));
+TREE_TYPES.forEach((T, k) => { const im = new THREE.InstancedMesh(T.crown, deciduousLeaves, Math.max(1, trees[k].length));
   trees[k].forEach(([x, z, s], i) => { dummy.position.set(x, 0, z); dummy.rotation.set(0, rnd() * 6, 0); dummy.scale.set(s, T.trunkH * s, s); dummy.updateMatrix(); trunkIM.setMatrixAt(ti++, dummy.matrix);
     dummy.position.set(x, T.y * s, z); dummy.scale.set(s, s, s); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, col.setHSL(rr(...T.col) * .5 + .12, rr(.35, .5), rr(.22, .32))); });
   im.count = trees[k].length; im.castShadow = im.receiveShadow = true; scene.add(im); });
@@ -1506,7 +1854,7 @@ function drawStatic() {
   const poly = (pts, c) => { g.fillStyle = c; g.beginPath(); pts.forEach(([x, z], i) => { const [a, b] = toM(x, z); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); g.fill(); };
   const line = (pts, c, w) => { g.strokeStyle = c; g.lineWidth = w * MS; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, z], i) => { const [a, b] = toM(x, z); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.stroke(); };
   for (const k in LAWN_POLYS) poly(LAWN_POLYS[k], night ? '#2d4a2a' : '#7fa860');
-  poly(BIG, night ? '#3a5a33' : '#8fbf6a'); poly(SMALL, night ? '#3a5a33' : '#8fbf6a');
+  poly(BIG, night ? '#3a5a33' : '#8fbf6a'); poly(SMALL, night ? '#3a5a33' : '#8fbf6a'); poly(courtPlan, night ? '#514941' : '#cbbfac');
   poly(RIVER, night ? '#1b3a55' : '#4f8fbf'); line(STREAM, night ? '#1b3a55' : '#4f8fbf', 5);
   ROADS.forEach(r => line(r, night ? '#55524c' : '#d8d1c3', 8)); PATHS.forEach(p => line(p.line, night ? '#55524c' : '#cfc7b8', p.w));
   line([[R0[0] - RD[0] * 100, R0[1] - RD[1] * 100], [R1[0] + RD[0] * 100, R1[1] + RD[1] * 100]], night ? '#4a4038' : '#8a7d6c', 2 * FENCE);
@@ -1547,9 +1895,11 @@ function loop() {
     else if (fps < 28 && prCap > 1 && downgraded < 2) { prCap = Math.max(1, prCap - .25); downgraded++; setQuality(false); } } }
   const target = night ? 0 : 1;
   if (lightDirty || Math.abs(dayK - target) > .001) { lightDirty = false; dayK += (target - dayK) * Math.min(1, dt * 2.2); if (Math.abs(dayK - target) < .003) dayK = target; const n = 1 - dayK;
+    plazaGlazing.envMapIntensity = .035 + 2.8 * dayK * dayK;
     sky.visible = dayK > .35; scene.environment = dayK > .5 ? ENV_DAY : ENV_NIGHT; scene.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, dayK);
     if (lastSunDay !== (dayK > .5)) { lastSunDay = dayK > .5; renderer.shadowMap.needsUpdate = true; }
     sun.position.copy(dayK > .5 ? sunDir : moonDir).multiplyScalar(500); sun.intensity = dayK > .5 ? 4.6 * (dayK - .5) * 2 : .6 * (1 - dayK * 2); sun.color.copy(dayK > .5 ? sunDayCol : moonCol);
+    for (const lamp of cloisterLamps) lamp.intensity = 46 * n;
     hemi.intensity = .15 + .45 * dayK; for (const { m, k } of nightMats) m.emissiveIntensity = n * k; nightLights.forEach(l => l.intensity = n * 420); starMat.opacity = n; renderer.toneMappingExposure = .6 + .35 * n; }
   waterMat.normalMap.offset.y -= dt * .006; waterMat.normalMap.offset.x += dt * .002;
   jets.forEach(j => { const h = j.userData.b * (1 + .2 * Math.sin(t * 5 + j.userData.ph)); j.scale.y = h; j.position.y = j.userData.y0 + h / 2; });
