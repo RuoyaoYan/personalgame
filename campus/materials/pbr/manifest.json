@@ -1,0 +1,291 @@
+{
+ "brick": {
+  "asset": "brick_wall_10",
+  "authors": [
+   "Dimitrios Savva"
+  ],
+  "metres": [
+   1.9,
+   1.9
+  ],
+  "gain": [
+   2.001,
+   1.273,
+   1.009
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "sandstone": {
+  "asset": "sandstone_blocks_08",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "metres": [
+   3,
+   3
+  ],
+  "gain": [
+   1.819,
+   2.157,
+   2.781
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "plaster": {
+  "asset": "beige_wall_001",
+  "authors": [
+   "Dimitrios Savva",
+   "Rico Cilliers"
+  ],
+  "metres": [
+   3,
+   3
+  ],
+  "gain": [
+   1.857,
+   2.129,
+   2.243
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "concrete": {
+  "asset": "concrete_wall_001",
+  "authors": [
+   "Dimitrios Savva",
+   "Rico Cilliers"
+  ],
+  "metres": [
+   1.5,
+   1.5
+  ],
+  "gain": [
+   2.014,
+   2.043,
+   2.07
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "slate": {
+  "asset": "roof_slates_02",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "metres": [
+   3,
+   3
+  ],
+  "gain": [
+   0.878,
+   1.08,
+   1.462
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "paving": {
+  "asset": "concrete_pavement_02",
+  "authors": [
+   "Charlotte Baglioni"
+  ],
+  "metres": [
+   1.8,
+   1.8
+  ],
+  "gain": [
+   1.267,
+   1.375,
+   1.421
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "pavers": {
+  "asset": "concrete_tiles_02",
+  "authors": [
+   "Charlotte Baglioni"
+  ],
+  "metres": [
+   1.825,
+   1.825
+  ],
+  "gain": [
+   2.843,
+   2.928,
+   2.812
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "lawn": {
+  "asset": "grass_ground",
+  "authors": [
+   "Charlotte Baglioni"
+  ],
+  "metres": [
+   2.51,
+   2.51
+  ],
+  "gain": [
+   0.935,
+   1.823,
+   1.122
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "gravel": {
+  "asset": "gravel_floor_02",
+  "authors": [
+   "Jenelle van Heerden",
+   "Dimitrios Savva"
+  ],
+  "metres": [
+   2,
+   2
+  ],
+  "gain": [
+   1.099,
+   1.007,
+   0.871
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "asphalt": {
+  "asset": "clean_asphalt",
+  "authors": [
+   "Dimitrios Savva"
+  ],
+  "metres": [
+   2.1,
+   2.1
+  ],
+  "gain": [
+   1.221,
+   1.247,
+   1.366
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "bark": {
+  "asset": "bark_brown_02",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "metres": [
+   1,
+   1
+  ],
+  "gain": [
+   1.184,
+   1.007,
+   1.068
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "oak": {
+  "asset": "oak_veneer_01",
+  "authors": [
+   "Jenelle van Heerden"
+  ],
+  "metres": [
+   1.83,
+   1.83
+  ],
+  "gain": [
+   1.02,
+   0.925,
+   0.782
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "deck": {
+  "asset": "hinoki_planks",
+  "authors": [
+   "Charlotte Baglioni"
+  ],
+  "metres": [
+   1.89,
+   1.89
+  ],
+  "gain": [
+   0.925,
+   0.874,
+   0.838
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "fabric": {
+  "asset": "cotton_jersey",
+  "authors": [
+   "colormass",
+   "Rico Cilliers"
+  ],
+  "metres": [
+   0.264,
+   0.264
+  ],
+  "gain": [
+   1.538,
+   2.054,
+   2.396
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ },
+ "metal": {
+  "asset": "metal_plate_02",
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "metres": [
+   2,
+   2
+  ],
+  "gain": [
+   1,
+   1,
+   1
+  ],
+  "levels": [
+   1,
+   2
+  ]
+ }
+}
