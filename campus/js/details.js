@@ -2,6 +2,7 @@
 // it never touches collisions or the layout's random sequence (own seed below).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { snowUniforms } from './snow.js';
 
 let s0 = 90127;
 export const rand = () => (s0 = (s0 * 16807) % 2147483647) / 2147483647;
@@ -222,8 +223,9 @@ function card(w, h, p, n, roll, bend, pivot = .5) { // quad facing n at p, norma
   const g = new THREE.PlaneGeometry(w, h); g.translate(0, h * (.5 - pivot), 0); g.rotateZ(roll); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n)); g.translate(p.x, p.y, p.z);
   const N = g.attributes.normal; for (let i = 0; i < 4; i++) N.setXYZ(i, bend.x, bend.y, bend.z); return g; }
 export function forest(L, M, types, trees, low) {
+  const summer = [];
   const leaves = new THREE.MeshStandardMaterial({ map: leafCard(), alphaTest: .38, side: THREE.DoubleSide, roughness: .72, color: '#a9ad8c' }), needles = new THREE.MeshStandardMaterial({ map: needleCard(), alphaTest: .36, side: THREE.DoubleSide, roughness: .8, color: '#c2c8b4' });
-  const flip = m => { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  const flip = m => { m.onBeforeCompile = s => { snowUniforms(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
     #if NUM_DIR_LIGHTS > 0 // sunlight glowing through thin leaves
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3( .55, .75, .2 ) * directionalLights[ 0 ].color * .1 * pow( saturate( dot( -geometryViewDir, directionalLights[ 0 ].direction ) ), 3. );
     #endif`); }; m.customProgramCacheKey = () => 'leaf'; return m; };
@@ -236,19 +238,20 @@ export function forest(L, M, types, trees, low) {
       const out = p.clone().setY(p.y * 1.1 + .5).normalize().lerp(n3, .5).normalize(), face = n3.clone().add(new THREE.Vector3(rr(-.8, .8), rr(-.5, .8), rr(-.8, .8))).normalize(), z = rr(.95, 1.35); cards.push(card(z, z, p, face, rr(0, 6.28), out)); } });
     const near = join(cards).translate(0, T.y, 0), core = T.crown.clone().scale(.7, .7, .7).translate(0, T.y, 0), bark = trunk(T.trunkH, .3, 6, 2.1), stem = new THREE.CylinderGeometry(.22, .38, T.trunkH, 6).translate(0, T.trunkH / 2, 0);
     const lowG = low(k).translate(0, T.y, 0), mid = T.crown.clone().translate(0, T.y, 0);
-    L.add(trees[k], [{ to: 62, parts: [{ geo: near, mat: leaves }, { geo: core, mat: M.leafCore, cast: false }, { geo: bark, mat: M.bark, tint: false }] },
-      { to: 140, parts: [{ geo: mid, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }, { parts: [{ geo: lowG, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }]); });
+    summer.push(L.add(trees[k], [{ to: 62, parts: [{ geo: near, mat: leaves }, { geo: core, mat: M.leafCore, cast: false }, { geo: bark, mat: M.bark, tint: false }] },
+      { to: 140, parts: [{ geo: mid, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }, { parts: [{ geo: lowG, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }])); });
   { const c = []; for (let i = 0; i < 17; i++) { const y = 1.7 + i * .46, R = 2.9 * Math.pow(1 - i / 17.5, .85) + .15, n = 11 - (i >> 1); for (let j = 0; j < n; j++) { const a = j / n * 6.28 + i * 1.3 + rr(-.1, .1), o = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), g = new THREE.PlaneGeometry(R * .95, R * 1.15); g.translate(0, R * .575, 0); g.rotateZ(rr(-.08, .08)); g.rotateX(Math.PI / 2 + rr(.12, .32)); g.rotateY(-a + Math.PI / 2); g.translate(0, y, 0);
       const N = g.attributes.normal, P = g.attributes.position; for (let q = 0; q < 4; q++) { const v = new THREE.Vector3(P.getX(q), .9, P.getZ(q)).normalize(); N.setXYZ(q, v.x, v.y, v.z); } c.push(g); } }
     const core = new THREE.ConeGeometry(1.15, 7.4, 9).translate(0, 5.2, 0), far = types.pine.clone().translate(0, 4.2, 0), stem = new THREE.CylinderGeometry(.18, .32, 2.4, 6).translate(0, 1.2, 0);
     L.add(trees[2], [{ to: 80, parts: [{ geo: join(c), mat: needles }, { geo: core, mat: M.leafCore, cast: false }, { geo: trunk(2.6, .27, 0, 0), mat: M.bark, tint: false }] }, { parts: [{ geo: far, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }]); }
+  return { summer, needles };
 }
 // Wind-blown grass blades that follow the viewer over mown lawns; `isLawn(x,z)` is a cheap mask lookup.
 export class Grass {
   constructor(scene, isLawn, time) { this.isLawn = isLawn; this.N = 15000; this.at = new THREE.Vector2(1e9, 0);
     const g = [], n = 4; for (let i = 0; i < n; i++) { const h = rr(.07, .13), a = rr(0, 6.28), b = new THREE.BufferGeometry(), w = .007, lx = rr(-.05, .05), lz = rr(-.05, .05), ox = rr(-.07, .07), oz = rr(-.07, .07), c = Math.cos(a) * w, s = Math.sin(a) * w; b.setAttribute('position', new THREE.Float32BufferAttribute([ox - c, 0, oz - s, ox + c, 0, oz + s, ox + lx, h, oz + lz], 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.push(b); }
     const m = new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide, roughness: .8 });
-    m.onBeforeCompile = s => { s.uniforms.uT = time; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    m.onBeforeCompile = s => { snowUniforms(s); s.uniforms.uT = time; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       transformed.xz += position.y * .35 * vec2( sin( uT * 1.7 + instanceMatrix[3].x * .7 ), cos( uT * 1.3 + instanceMatrix[3].z * .6 ) );`); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
     this.im = new THREE.InstancedMesh(mergeGeometries(g), m, this.N); this.im.frustumCulled = false; this.im.receiveShadow = true; this.im.count = 0; this.im.setColorAt(0, new THREE.Color()); scene.add(this.im); }
   update(cam, focus, on) { const im = this.im; if (!on || cam.y > 14) { im.visible = false; this.at.set(1e9, 0); return; } im.visible = im.count > 0;

@@ -7,6 +7,7 @@
 // All UVs in the game are in metres; manifest.json holds the real-world size of each scan, so one brick
 // in the game is as large as the brick that was photographed.
 import * as THREE from 'three';
+import { snowUniforms } from './snow.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 const DIR = './materials/pbr/';
@@ -96,7 +97,7 @@ export function createPBR(renderer, scene, { mobile, groundAO }) {
     if (o.macro) defs.PBR_MACRO = o.macro.toFixed(3);
     if (o.ground && gao.value) defs.GROUND_AO = 1;
     m.onBeforeCompile = shader => {
-      shader.uniforms.tGroundAO = gao;
+      shader.uniforms.tGroundAO = gao; snowUniforms(shader);
       worldVarying(shader);
       let f = shader.fragmentShader;
       f = f.replace('void main() {', `uniform sampler2D tGroundAO;\n${PBR_HEAD}\nvoid main() {`);
@@ -168,7 +169,7 @@ export function createPBR(renderer, scene, { mobile, groundAO }) {
 export const DAY = { value: 1 };
 export function interiorGlass(m, { bay, gf, fh, inset, seed }) {
   m.onBeforeCompile = shader => {
-    shader.uniforms.uDay = DAY;
+    shader.uniforms.uDay = DAY; snowUniforms(shader);
     shader.uniforms.uRoom = { value: new THREE.Vector4(gf, fh, inset / 2, seed % 97) };
     shader.uniforms.uBay = { value: new THREE.Vector2(...bay) };          // room width on x-facing and z-facing walls
     worldVarying(shader);

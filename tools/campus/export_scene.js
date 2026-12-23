@@ -12,9 +12,9 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applica
   p.on('pageerror', e => { console.error(e.message); process.exit(1); });
   await p.route('**/*', r => { const u = r.request().url();
     if (u.includes('/three@0.160.0/')) return r.fulfill({ body: fs.readFileSync(path.join(THREE_DIR, u.split('three@0.160.0/')[1])), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
-    if (u.endsWith('/campus/')) return r.fulfill({ contentType: 'text/html', body: fs.readFileSync(root + '/campus/index.html', 'utf8').replace(/setQuality\(hq\);\s*\nloop\(\);/, 'setQuality(hq);requestAnimationFrame=()=>0;loop();window.G={THREE,scene,LODW,PBR,water:waterMat};') });
+    if (u.split('?')[0].endsWith('/campus/')) return r.fulfill({ contentType: 'text/html', body: fs.readFileSync(root + '/campus/index.html', 'utf8').replace(/setQuality\(hq\);\s*\nloop\(\);/, 'setQuality(hq);requestAnimationFrame=()=>0;loop();window.G={THREE,scene,LODW,PBR,water:waterMat};') });
     if (!u.startsWith('http://localhost') || u.includes('/pbr/')) return r.abort(); return r.continue(); });
-  await p.goto(`http://localhost:${srv.address().port}/campus/`); await p.waitForFunction('window.G', null, { timeout: 60000 }); await p.waitForTimeout(1500);
+  await p.goto(`http://localhost:${srv.address().port}/campus/?season=summer`); await p.waitForFunction('window.G', null, { timeout: 60000 }); await p.waitForTimeout(1500);
   const fd = {}; await p.exposeFunction('sink', (n, s) => { fd[n] = fd[n] || fs.openSync(path.join(out, n), 'w'); fs.writeSync(fd[n], Buffer.from(s, 'base64')); });
   const info = await p.evaluate(async cam => {
     const { THREE, scene, LODW } = G, { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
