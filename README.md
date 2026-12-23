@@ -27,6 +27,33 @@ python3 -m http.server
 游戏入口页：https://ruoyaoyan.github.io/personalgame/
 校园地图：https://ruoyaoyan.github.io/personalgame/campus/
 
-校园草坡和广场铺装使用 Poly Haven 的 [Grass Ground](https://polyhaven.com/a/grass_ground) 与 [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) 扫描材质（CC0）。游戏使用本地压缩贴图，LIV 玻璃反射取自游戏内广场。
+### 建模、材质与光照
 
-历史区屋顶使用 Poly Haven 的 [Roof Slates 02](https://polyhaven.com/a/roof_slates_02) 板岩瓦扫描贴图（CC0）。
+- **精细建模**：带窗花、滴水石和铅条玻璃的哥特窗，扶壁、檐口、屋脊、老虎窗和尖塔小塔；屋顶设备、太阳能板、长椅、花坛、啤酒桌等都是几何体，近处的树有真实的枝干和叶片。大量重复的构件用实例化绘制，并按距离切换精度（`campus/js/lod.js`）
+- **PBR 材质**：15 套 [Poly Haven](https://polyhaven.com) 扫描材质（CC0），基础色、粗糙度、法线（OpenGL）和高度分别连接，纹理按素材标注的真实尺寸（米）平铺；石材漫反射、金属高光、织物绒光分开处理。游戏先加载 1K，走近后在桌面端换成 2K（KTX2 压缩），4K 原图只用于离线渲染，不放进仓库
+- **Cycles**：地面环境光遮蔽由 Cycles 烘焙后供游戏实时使用；下面的效果图是同一场景用 Cycles 路径追踪、斜射阳光离线渲染的，**不是游戏实时画面**
+
+| | |
+|---|---|
+| ![钟楼](campus/review/cycles-clocktower.jpg) | ![回廊](campus/review/cycles-cloister.jpg) |
+| ![公园](campus/review/cycles-park.jpg) | ![啤酒花园](campus/review/cycles-biergarten.jpg) |
+| ![研究塔](campus/review/cycles-brick.jpg) | ![俯瞰](campus/review/cycles-aerial.jpg) |
+
+<details><summary>使用的 Poly Haven 材质</summary>
+
+[Brick Wall 10](https://polyhaven.com/a/brick_wall_10) · [Sandstone Blocks 08](https://polyhaven.com/a/sandstone_blocks_08) · [Beige Wall 001](https://polyhaven.com/a/beige_wall_001) · [Concrete Wall 001](https://polyhaven.com/a/concrete_wall_001) · [Roof Slates 02](https://polyhaven.com/a/roof_slates_02) · [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) · [Concrete Tiles 02](https://polyhaven.com/a/concrete_tiles_02) · [Grass Ground](https://polyhaven.com/a/grass_ground) · [Gravel Floor 02](https://polyhaven.com/a/gravel_floor_02) · [Clean Asphalt](https://polyhaven.com/a/clean_asphalt) · [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) · [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) · [Hinoki Planks](https://polyhaven.com/a/hinoki_planks) · [Cotton Jersey](https://polyhaven.com/a/cotton_jersey) · [Metal Plate 02](https://polyhaven.com/a/metal_plate_02)
+
+作者：Charlotte Baglioni、Dimitrios Savva、Rico Cilliers、Rob Tuytel、Jenelle van Heerden、colormass。
+</details>
+
+重新生成素材（只在改材质或场景时需要；玩游戏不需要）：
+
+```bash
+python3 tools/campus/fetch_polyhaven.py textures        # 下载 4K 原图
+node tools/campus/build_textures.mjs textures           # 压成 KTX2（需要 sharp、ktx2-encoder）
+node tools/campus/export_scene.js export                # 导出场景（需要 playwright、three@0.160.0）
+python3 tools/campus/cycles_campus.py ao export ao.png  # 烘焙地面 AO（需要 bpy）
+python3 tools/campus/cycles_campus.py render export textures out.jpg clocktower 1600x900 72
+```
+
+LIV 玻璃反射取自游戏内广场。
