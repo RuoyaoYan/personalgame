@@ -18,7 +18,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applica
   const fd = {}; await p.exposeFunction('sink', (n, s) => { fd[n] = fd[n] || fs.openSync(path.join(out, n), 'w'); fs.writeSync(fd[n], Buffer.from(s, 'base64')); });
   const info = await p.evaluate(async cam => {
     const { THREE, scene, LODW } = G, { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
-    LODW.update(new THREE.Vector3(...cam), 4, true); scene.updateMatrixWorld(true);
+    LODW.update(new THREE.Vector3(...cam), 4, true); LODW.cull(); scene.updateMatrixWorld(true);
     const root = new THREE.Scene(), inst = [], mats = new Map(), basic = (m, tinted) => {
       const key = m.uuid + !!tinted; if (mats.has(key)) return mats.get(key); const c = new THREE.MeshStandardMaterial({ color: m.color, roughness: m.roughness ?? .8, metalness: m.metalness ?? 0, map: m.map || null, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors });
       const pbr = (m.userData || {}).pbr; if (pbr) { c.map = null; c.color = new THREE.Color(G.PBR.tintOf(m)); } else if (m.map && m.map.isDataTexture) { const im = m.map.image, cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const d = new ImageData(new Uint8ClampedArray(im.width * im.height * 4), im.width, im.height), w = im.width * 4; for (let y = 0; y < im.height; y++) d.data.set(im.data.subarray(y * w, y * w + w), (im.height - 1 - y) * w); cv.getContext('2d').putImageData(d, 0, 0); c.map = new THREE.CanvasTexture(cv); c.map.colorSpace = THREE.SRGBColorSpace; }

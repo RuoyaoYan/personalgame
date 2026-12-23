@@ -1676,11 +1676,11 @@ const shFocus = new THREE.Vector3(1e9, 0, 0), shDir = new THREE.Vector3(), shPt 
 function updateNearShadow(force) {
   const dist = camera.position.distanceTo(controls.target), half = clamp(dist * .62, 42, 190);
   shPt.copy(controls.target).sub(camera.position).setLength(Math.min(dist, half * .75)).add(camera.position); shPt.y = clamp(shPt.y, 0, 40);
-  if (!force && shPt.distanceTo(shFocus) < shHalf * .22 && Math.abs(half / shHalf - 1) < .25) return;
+  if (!force && shPt.distanceTo(shFocus) < shHalf * .22 && Math.abs(half / shHalf - 1) < .25) return false;
   shHalf = half; shFocus.copy(shPt); const c = sunNear.shadow.camera, tex = half * 2 / sunNear.shadow.mapSize.x;
   c.left = c.bottom = -half; c.right = c.top = half; c.updateProjectionMatrix(); sunNear.shadow.normalBias = tex * 1.6;
-  shDir.copy(sun.position).normalize(); sunNear.target.position.copy(shPt); sunNear.position.copy(shPt).addScaledVector(shDir, 420); sunNear.target.updateMatrixWorld();
-  sunNear.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
+  shDir.copy(sun.position).normalize(); sunNear.target.position.copy(shPt); sunNear.position.copy(shPt).addScaledVector(shDir, 420); sunNear.target.updateMatrixWorld(); c.position.copy(sunNear.position); c.lookAt(sunNear.target.position);
+  sunNear.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; return true;
 }
 PICK.forEach(m => (Array.isArray(m.material) ? m.material : [m.material]).forEach(mt => { if (!mt.userData.base) mt.userData.base = mt.color.clone(); }));
 
@@ -1725,6 +1725,9 @@ const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerW
 composer.addPass(new RenderPass(scene, camera));
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); gtao.updateGtaoMaterial({ radius: 3, distanceExponent: 1.2, thickness: 2, scale: 1.1, samples: 12 }); gtao.blendIntensity = .85;
 composer.addPass(gtao); composer.addPass(new OutputPass());
+{ // leaf cards, petals and grass would enter the ambient-occlusion pass as opaque quads: wrong contact shadows, and drawn twice
+  const hide = gtao.overrideVisibility; let fine = null;
+  gtao.overrideVisibility = function () { hide.call(this); if (!fine) { fine = []; scene.traverse(o => { if (o.isMesh && (o.material.alphaTest > 0 || o.material === MAT.petal || (grass && o === grass.im))) fine.push(o); }); } for (const o of fine) o.visible = false; }; }
 let prCap = MOBILE ? 1.25 : 1.5;
 function setQuality(on) { hq = on; gtao.enabled = on; const pr = on ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, prCap); renderer.setPixelRatio(pr); composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
   $('#btnQuality').innerHTML = on ? '✨<span class="t">高画质</span>' : '⚡<span class="t">均衡</span>'; $('#btnQuality').classList.toggle('on', on); }
@@ -1975,7 +1978,8 @@ function loop() {
     const n = clamp(Math.min(camera.position.y, camera.position.distanceTo(controls.target)) * .03, .25, 8); if (Math.abs(n / camera.near - 1) > .12) { camera.near = n; camera.updateProjectionMatrix();
       if (hq) { for (const u of [gtao.gtaoMaterial.uniforms, gtao.pdMaterial.uniforms]) { u.cameraProjectionMatrixInverse.value.copy(camera.projectionMatrixInverse); if (u.cameraProjectionMatrix) u.cameraProjectionMatrix.value.copy(camera.projectionMatrix); } gtao.gtaoMaterial.uniforms.cameraNear.value = n; } } }
   gtao.enabled = hq && camera.position.distanceTo(controls.target) < 260;   // contact shadows are sub-pixel on the map view
-  updateNearShadow(LODW.update(camera.position, hq ? 1 : MOBILE ? .5 : .75));
+  { const lodK = hq ? 1 : MOBILE ? .5 : .75, fresh = lodK !== LODW.k; LODW.update(camera.position, lodK);   // shadows follow the viewer, not every small LOD swap
+    LODW.cull(camera, sunNear.shadow.camera, updateNearShadow(fresh)); }
   if (grass) grass.update(camera.position, controls.target, hq || prCap > 1.2);
   if (!hiRes && camera.position.distanceTo(controls.target) < 170 && PBR.ready() && frame > 60) { hiRes = true; PBR.upgrade(); }
   if (hoverQ) { const h = pickAt(hoverQ); setHover(h && h.object.userData.loc && !WALK.includes(h.object) ? h.object.userData.loc : null); hoverQ = null; }
