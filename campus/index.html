@@ -110,6 +110,7 @@ kbd{font-family:inherit;font-size:12px;background:rgba(48,112,179,.12);border-ra
 <div id="tools">
   <button id="placesBtn" class="glass">📍<span class="t">地点</span></button>
   <button id="btnNight" class="glass" title="昼夜切换 (N)">🌙<span class="t">夜晚</span></button>
+  <button id="btnWinter" class="glass" title="冬季 / 圣诞市场 (X)">❄️<span class="t">冬季</span></button>
   <button id="btnQuality" class="glass" title="画质 (Q)">✨<span class="t">高画质</span></button>
   <button id="btnFollow" class="glass" title="镜头跟随 (F)">🎯<span class="t">跟随</span></button>
   <button id="btnHome" class="glass" title="全景 (R)">🗺️<span class="t">全景</span></button>
@@ -148,7 +149,7 @@ kbd{font-family:inherit;font-size:12px;background:rgba(48,112,179,.12);border-ra
       <tr><td>移动角色</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键，<kbd>Shift</kbd> 跑</td></tr>
       <tr><td>点地面 / 桥面 / 草坡</td><td>自动寻路走过去（过铁路会自己坐电梯走校园桥）</td></tr>
       <tr><td>点建筑 / 标签</td><td>查看介绍、一键前往</td></tr>
-      <tr><td>快捷键</td><td><kbd>N</kbd> 昼夜 · <kbd>Q</kbd> 画质 · <kbd>F</kbd> 跟随 · <kbd>R</kbd> 全景</td></tr>
+      <tr><td>快捷键</td><td><kbd>N</kbd> 昼夜 · <kbd>X</kbd> 冬季 · <kbd>Q</kbd> 画质 · <kbd>F</kbd> 跟随 · <kbd>R</kbd> 全景</td></tr>
     </table>
     <button class="go" id="helpGo">开始探索 →</button>
   </div>
@@ -165,6 +166,8 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createPBR, interiorGlass, DAY } from './js/pbr.js';
 import { LODWorld } from './js/lod.js';
+import { SNOW, snowUniforms, bakeSkyMap, snowfall } from './js/snow.js';
+import { winterWorld } from './js/winter.js';
 import { box, moulding, historic, clockTower, modern, hvacUnits, forest, Grass } from './js/details.js';
 import * as PROPS from './js/props.js';
 
@@ -691,6 +694,7 @@ const clearFacade = new THREE.MeshPhysicalMaterial({
 });
 // The far edge of a clear pane picks up more of the sky at a grazing angle.
 clearFacade.onBeforeCompile = shader => {
+  snowUniforms(shader);
   shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
     'diffuseColor.a += 0.39 * pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>');
 };
@@ -1518,7 +1522,7 @@ MAT.leafFar = deciduousLeaves;
 TREE_TYPES.forEach((T, k) => { T.balls = T.crown.userData.balls; trees[k] = trees[k].map(([x, z, s]) => ({ x, z, s, ry: rnd() * 6, col: new THREE.Color().setHSL(rr(...T.col) * .5 + .12, rr(.35, .5), rr(.22, .32)) })); });
 TREE_TYPES.pine = pineGeo;
 trees[2] = trees[2].map(([x, z, s]) => ({ x, z, s, col: new THREE.Color().setHSL(.33, rr(.3, .45), rr(.16, .23)) }));
-forest(LODW, MAT, TREE_TYPES, trees, k => mergeGeometries(TREE_TYPES[k].balls.map(([r, x, y, z]) => new THREE.SphereGeometry(r, 6, 4).scale(1, .9, 1).translate(x, y, z))));
+const FOREST = forest(LODW, MAT, TREE_TYPES, trees, k => mergeGeometries(TREE_TYPES[k].balls.map(([r, x, y, z]) => new THREE.SphereGeometry(r, 6, 4).scale(1, .9, 1).translate(x, y, z))));
 
 // street lamps along roads & promenade
 const lampSpots = [];
@@ -1629,9 +1633,10 @@ for (let i = 0; i < N_CROWD; i++) { const shirt = new THREE.Color(pick(CLOTH)), 
 const walkers = [];
 for (let i = 0; i < N_WALK; i++) { const r = npcRoutes[i % npcRoutes.length];
   walkers.push({ r, d: rnd() * r.L, dir: rnd() < .5 ? 1 : -1, sp: rr(1.1, 1.7), lane: r.off ? (rnd() < .5 ? -r.off : r.off) : rr(-1.4, 1.4), pause: 0, ph: rnd() * 6 }); }
+const SITTERS = [];
 for (let i = 0; i < N_SIT; i++) { const key = i < 9 ? 'central' : i < 14 ? 'south' : 'dormCourt'; const P = LAWN_POLYS[key]; let x, z, k = 0;
   do { x = rr(Math.min(...P.map(p => p[0])), Math.max(...P.map(p => p[0]))); z = rr(Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[1]))); } while ((!inPoly(x, z, P) || !freeAt(x, z, .5)) && ++k < 40);
-  poseCrowd(N_WALK + i, x, .06, z, rnd() * 6, 0, true); }
+  const a = [x, .06, z, rnd() * 6, 0, true]; SITTERS.push(a); poseCrowd(N_WALK + i, ...a); }
 
 const bursts = [];
 function burst(p) { const m = new THREE.Mesh(new THREE.RingGeometry(.6, 1, 32), new THREE.MeshBasicMaterial({ color: '#ffd34d', transparent: true, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.set(p.x, p.y + .3, p.z); scene.add(m); bursts.push({ m, t: 0 }); }
@@ -1649,10 +1654,14 @@ hvacUnits(LODW, MAT, HVAC); nightMats.push({ m: MAT.spot, k: 3 });
   const rack = [], slab = new THREE.BoxGeometry(2.6, .045, 3.4).rotateX(.2).translate(0, .56, 0);
   for (const x of [-1.1, 1.1]) rack.push(box(.05, .24, .05, x, .12, 1.45), box(.05, .86, .05, x, .43, -1.45), box(.05, .05, 3, x, .05, 0));
   LODW.add(SOLAR, [{ to: 130, parts: [{ geo: slab, mat: cells }, { geo: mergeGeometries(rack), mat: MAT.alu }] }, { parts: [{ geo: slab, mat: cells }] }]); }
-PROPS.benches(LODW, MAT, BENCHES); PROPS.beerTables(LODW, MAT, BIERTISCHE); PROPS.cafeSets(LODW, MAT, CAFE); PROPS.parasols(LODW, MAT, PARASOLS); PROPS.flowerBeds(LODW, MAT, BEDS);
+PROPS.benches(LODW, MAT, BENCHES); PROPS.beerTables(LODW, MAT, BIERTISCHE); PROPS.cafeSets(LODW, MAT, CAFE); const summer0 = LODW.sets.length; PROPS.parasols(LODW, MAT, PARASOLS); PROPS.flowerBeds(LODW, MAT, BEDS); const SUMMER = [...FOREST.summer, ...LODW.sets.slice(summer0)];
 PROPS.bins(LODW, MAT, BENCHES.map(b => ({ x: b.x + Math.cos(b.ry) * 1.7, y: .02, z: b.z - Math.sin(b.ry) * 1.7 })));
 for (const k in LAWN_POLYS) PROPS.kerb(LODW, MAT, 'kerb' + k, LAWN_POLYS[k], { w: .16, h: .075, y: .015 });
 for (const off of [-1, 1]) PROPS.kerb(LODW, MAT, 'kerbStream', STREAM.map(([x, z], i) => { const a = STREAM[Math.max(0, i - 1)], b = STREAM[Math.min(STREAM.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [x - (b[1] - a[1]) / l * off * 3.1, z + (b[0] - a[0]) / l * off * 3.1]; }), { closed: false, w: .55, h: .17, mat: MAT.sandstone });
+/* ================= winter season (js/winter.js, js/snow.js) ================= */
+const MARKET = [12, -177], WINTER = winterWorld(LODW, MAT, { scene, needles: FOREST.needles, treeTypes: TREE_TYPES, trees, lamps: lampSpots, center: MARKET });
+addLoc({ id: 'market', zone: '学生生活', icon: '🎄', color: '#f6dcd8', name: '圣诞市场', de: 'Weihnachtsmarkt', x: MARKET[0], z: MARKET[1], h: 16, r: 24, entry: WINTER.entry,
+  desc: '冬季限定：十二间木屋卖热红酒、姜饼、烤香肠和木制玩具，中间是 14 米高的圣诞树，两边是会转的圣诞金字塔和旋转木马。晚上来最好看。', insp: '德国城市的 Weihnachtsmarkt', meshes: [] });
 flushBatches();
 mergeStatic();
 LODW.flush();
@@ -1690,7 +1699,7 @@ LOCS.sort((a, b) => ZONE_ORDER.indexOf(a.zone) - ZONE_ORDER.indexOf(b.zone));
 const placesEl = $('#places'), labelsEl = $('#labels'); let lastZone = '';
 LOCS.forEach(l => {
   if (l.zone !== lastZone) { const z = document.createElement('div'); z.className = 'zone'; z.textContent = l.zone; placesEl.appendChild(z); lastZone = l.zone; }
-  const it = document.createElement('div'); it.className = 'item'; it.innerHTML = `<div class="ic" style="background:${l.color}">${l.icon}</div><div class="nm">${l.name}<small>${l.de}</small></div><div class="st"></div>`;
+  const it = document.createElement('div'); it.className = 'item'; it.dataset.id = l.id; it.innerHTML = `<div class="ic" style="background:${l.color}">${l.icon}</div><div class="nm">${l.name}<small>${l.de}</small></div><div class="st"></div>`;
   it.onclick = () => { select(l); placesEl.classList.remove('open'); }; placesEl.appendChild(it); l.item = it;
   const lb = document.createElement('div'); lb.className = 'label'; lb.innerHTML = `<span class="ic" style="background:${l.color}">${l.icon}</span><span class="nm">${l.name}</span>`; lb.onclick = () => select(l); labelsEl.appendChild(lb); l.label = lb;
 });
@@ -1720,6 +1729,25 @@ $('#infoClose').onclick = () => select(null);
 $('#infoWalk').onclick = () => { if (!selected) return; const l = selected; planRoute(new THREE.Vector3(l.entry[0], l.entryY || 0, l.entry[1])); select(null); setFollow(true); toast(`🚶 正在前往 ${l.name}…`); };
 $('#infoFocus').onclick = () => { if (selected) flyTo(selected.x, selected.z, clamp(selected.r * 1.5 + selected.h * .8, 26, 100), selected.entryY || 0); };
 
+// Winter: snow settles over a few seconds; market, bare trees and collisions switch at once.
+let winter = false, winterK = 0; const FLAKES = snowfall(scene, GTIME, MOBILE ? 2500 : 7000), FOG_SNOW = new THREE.Color('#c3cdd8'), HAIR0 = crowdIM.hair.instanceColor.array.slice();
+crowdMat.defines = { ...crowdMat.defines, NO_SNOW: 1 }; player.traverse(o => { if (o.isMesh) o.material.defines = { ...o.material.defines, NO_SNOW: 1 }; });
+for (const m of [waterMat, poolMat, jetMat]) m.defines = { ...m.defines, NO_SNOW: 1 };
+FOREST.needles.defines = { SNOW_K: '.14', SNOW_UP: '.62' }; for (const m of [wayMat, pathMat, gravelMat]) m.defines = { ...m.defines, SNOW_K: '.4' }; campusPave.material.defines = { ...campusPave.material.defines, SNOW_K: '.72' };
+function setWinter(on, say) {
+  if (on === winter && LOCS.find(l => l.id === 'market').off !== undefined) return; winter = on;
+  if (on && !SNOW.map.value) { WINTER.show(true, SUMMER); for (const s of WINTER.bare) s.on = false; const vis = LODW.cells.map(c => c.g.visible); LODW.update(new THREE.Vector3(0, 0, 0), 1e4, true); LODW.cull(); for (const s of WINTER.bare) s.on = true;
+    const soft = new Set([sky, player, boat, train, tramGroup, blobIM, carBodyIM, carCabIM, waterMat, grass && grass.im, ...Object.values(crowdIM), ...WINTER.movers]);
+    bakeSkyMap(renderer, scene, o => soft.has(o) || o.isPoints || o.isSprite || (o.isMesh && [].concat(o.material).some(m => m.alphaTest > 0 || m === MAT.leafCore || m === MAT.petal || m.isMeshBasicMaterial || m.isShaderMaterial)), MOBILE); LODW.cells.forEach((c, i) => { c.g.visible = vis[i]; }); }
+  WINTER.show(on, SUMMER); LODW.k = -1; const L = LOCS.find(l => l.id === 'market'); L.off = !on; L.item.style.display = on ? '' : 'none'; if (!on && selected === L) select(null);
+  for (const c of WINTER.coll) { const i = COLL.indexOf(c); if (on && i < 0) COLL.push(c); else if (!on && i >= 0) COLL.splice(i, 1); } navGrid = null; route = [];
+  { const p = player.position; if (on && blockedAt(p.x, p.z, p.y)) { const [i, j] = (buildNav(), nearestFree(...nCell(p.x, p.z))), [x, z] = nPos(i, j); p.x = x; p.z = z; } }
+  SITTERS.forEach((a, i) => { const v = on && WINTER.visitors[i]; v ? poseCrowd(N_WALK + i, v[0], .03, v[1], v[2], 0, false) : poseCrowd(N_WALK + i, ...a); });
+  crowdIM.hair.instanceColor.array.set(HAIR0); if (on) for (let i = 0; i < N_CROWD; i++) if (i % 3) crowdIM.hair.setColorAt(i, new THREE.Color(['#a32630', '#2b4a6e', '#e6e0d2', '#355a44'][i % 4])); crowdIM.hair.instanceColor.needsUpdate = true;
+  jets.forEach(j => { j.visible = !on; }); sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shHalf = 0; mapDirty = lightDirty = true;
+  document.body.classList.toggle('winter', on); $('#btnWinter').classList.toggle('on', on); $('#btnWinter').innerHTML = on ? '☀️<span class="t">夏天</span>' : '❄️<span class="t">冬季</span>';
+  if (say) { try { localStorage.setItem('campus-season', on ? 'winter' : 'summer'); } catch {} toast(on ? '❄️ 下雪了，圣诞市场开张啦' : '☀️ 回到夏天'); }
+}
 let hq = false;
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: 4, type: THREE.HalfFloatType }));
 composer.addPass(new RenderPass(scene, camera));
@@ -1734,14 +1762,14 @@ function setQuality(on) { hq = on; gtao.enabled = on; const pr = on ? Math.min(d
 $('#btnQuality').onclick = () => setQuality(!hq);
 let night = false, dayK = 1, lightDirty = true;
 function toggleNight() { night = !night; document.body.classList.toggle('night', night); $('#btnNight').innerHTML = night ? '☀️<span class="t">白天</span>' : '🌙<span class="t">夜晚</span>'; mapDirty = true; }
-$('#btnNight').onclick = toggleNight; $('#btnFollow').onclick = () => setFollow(!follow); $('#btnHome').onclick = goHome;
+$('#btnWinter').onclick = () => setWinter(!winter, true); $('#btnNight').onclick = toggleNight; $('#btnFollow').onclick = () => setFollow(!follow); $('#btnHome').onclick = goHome;
 $('#placesBtn').onclick = () => placesEl.classList.toggle('open'); $('#btnHelp').onclick = () => $('#help').classList.remove('hide'); $('#helpGo').onclick = () => $('#help').classList.add('hide');
 function goHome() { setFollow(false); select(null); fly = { t: 0, dur: 1.4, t0: controls.target.clone(), t1: HOME_TGT.clone(), c0: camera.position.clone(), c1: HOME_CAM.clone() }; }
 
 /* ================= input ================= */
 const keys = {};
 addEventListener('keydown', e => { keys[e.code] = true; if (e.repeat) return;
-  if (e.code === 'KeyN') toggleNight(); if (e.code === 'KeyQ') setQuality(!hq); if (e.code === 'KeyF') setFollow(!follow); if (e.code === 'KeyR') goHome();
+  if (e.code === 'KeyN') toggleNight(); if (e.code === 'KeyX') setWinter(!winter, true); if (e.code === 'KeyQ') setQuality(!hq); if (e.code === 'KeyF') setFollow(!follow); if (e.code === 'KeyR') goHome();
   if (e.code === 'KeyH') $('#help').classList.toggle('hide'); if (e.code === 'Escape') { select(null); $('#help').classList.add('hide'); } if (e.code.startsWith('Arrow')) e.preventDefault(); });
 addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -1914,7 +1942,7 @@ function drawStatic() {
 }
 function drawMinimap(t) {
   if (mapDirty) drawStatic(); mctx.drawImage(mmStatic, 0, 0);
-  for (const l of LOCS) { const [x, z] = toM(l.entry[0], l.entry[1]); mctx.fillStyle = '#ffffff'; mctx.strokeStyle = '#3070b3'; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(x, z, 4, 0, 7); mctx.fill(); mctx.stroke(); }
+  for (const l of LOCS) { if (l.off) continue; const [x, z] = toM(l.entry[0], l.entry[1]); mctx.fillStyle = '#ffffff'; mctx.strokeStyle = '#3070b3'; mctx.lineWidth = 2; mctx.beginPath(); mctx.arc(x, z, 4, 0, 7); mctx.fill(); mctx.stroke(); }
   const [cx, cz] = toM(controls.target.x, controls.target.z); camera.getWorldDirection(fwd); const a = Math.atan2(fwd.z, fwd.x), vr = clamp(camera.position.distanceTo(controls.target) * .5, 12, 140) * MS;
   mctx.fillStyle = 'rgba(255,255,255,.3)'; mctx.beginPath(); mctx.moveTo(cx - Math.cos(a) * vr * .8, cz - Math.sin(a) * vr * .8); mctx.arc(cx - Math.cos(a) * vr * .8, cz - Math.sin(a) * vr * .8, vr * 1.6, a - .45, a + .45); mctx.closePath(); mctx.fill();
   const [px, pz] = toM(player.position.x, player.position.z); mctx.save(); mctx.translate(px, pz); mctx.rotate(-player.rotation.y + Math.PI);
@@ -1926,7 +1954,7 @@ mm.addEventListener('click', e => { const r = mm.getBoundingClientRect(); const 
 /* ================= labels ================= */
 const v3 = new THREE.Vector3();
 function updateLabels() { const W = innerWidth, H = innerHeight;
-  for (const l of LOCS) { v3.set(l.x, l.h + 2, l.z); const dist = camera.position.distanceTo(v3); v3.project(camera); const el = l.label;
+  for (const l of LOCS) { if (l.off) { l.label.style.display = 'none'; continue; } v3.set(l.x, l.h + 2, l.z); const dist = camera.position.distanceTo(v3); v3.project(camera); const el = l.label;
     if (v3.z > 1 || Math.abs(v3.x) > 1.2 || Math.abs(v3.y) > 1.2) { el.style.display = 'none'; continue; } el.style.display = '';
     const s = clamp(210 / dist, .55, 1.1); el.style.transform = `translate(${(v3.x * .5 + .5) * W}px,${(-v3.y * .5 + .5) * H}px) translate(-50%,-100%) scale(${s.toFixed(3)})`; el.style.zIndex = String(10000 - Math.round(dist)); } }
 
@@ -1942,12 +1970,14 @@ function loop() {
   if (frame > 30) { fpsAcc += rawDt; fpsN++; if (fpsAcc > 3) { const fps = fpsN / fpsAcc; fpsAcc = fpsN = 0;
     if (fps < 32 && hq) { setQuality(false); toast('⚡ 帧率偏低，已切换到均衡画质'); }
     else if (fps < 28 && prCap > 1 && downgraded < 2) { prCap = Math.max(1, prCap - .25); downgraded++; setQuality(false); } } }
+  if (winterK !== +winter) { winterK = clamp(winterK + (winter ? .4 : -.9) * dt, 0, 1); lightDirty = true; } SNOW.k.value = winterK;
   const target = night ? 0 : 1; GTIME.value = t; DAY.value = dayK;
   if (lightDirty || Math.abs(dayK - target) > .001) { lightDirty = false; dayK += (target - dayK) * Math.min(1, dt * 2.2); if (Math.abs(dayK - target) < .003) dayK = target; const n = 1 - dayK;
     plazaGlazing.envMapIntensity = .035 + 2.8 * dayK * dayK;
-    sky.visible = dayK > .35; scene.environment = dayK > .5 ? ENV_DAY : ENV_NIGHT; scene.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, dayK);
+    sky.visible = dayK > .35; scene.environment = dayK > .5 ? ENV_DAY : ENV_NIGHT; scene.fog.color.copy(FOG_DAY).lerp(FOG_SNOW, winterK).lerp(FOG_NIGHT, 1 - dayK); scene.fog.near = 480 - 100 * winterK; scene.fog.far = 1700 - 100 * winterK;
+    SNOW.glow.value.set(MARKET[0], 7, MARKET[1], winter ? .9 * n : 0); FLAKES.material.uniforms.uLum.value = .28 + .72 * dayK;
     if (lastSunDay !== (dayK > .5)) { lastSunDay = dayK > .5; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; shHalf = 0; }
-    sun.position.copy(dayK > .5 ? sunDir : moonDir).multiplyScalar(500); sun.intensity = dayK > .5 ? 4.6 * (dayK - .5) * 2 : .6 * (1 - dayK * 2); sun.color.copy(dayK > .5 ? sunDayCol : moonCol);
+    sun.position.copy(dayK > .5 ? sunDir : moonDir).multiplyScalar(500); sun.intensity = dayK > .5 ? (4.6 - 1.5 * winterK) * (dayK - .5) * 2 : .6 * (1 - dayK * 2); sun.color.copy(dayK > .5 ? sunDayCol : moonCol);
     for (const lamp of cloisterLamps) lamp.intensity = 46 * n;
     hemi.intensity = .15 + .45 * dayK; for (const { m, k } of nightMats) m.emissiveIntensity = n * k; nightLights.forEach(l => l.intensity = n * 420); starMat.opacity = n; renderer.toneMappingExposure = .6 + .35 * n; }
   waterMat.normalMap.offset.y -= dt * .006; waterMat.normalMap.offset.x += dt * .002;
@@ -1970,6 +2000,7 @@ function loop() {
   if (selected) selRing.material.opacity = .55 + Math.sin(t * 4) * .3; else selRing.material.opacity *= .85;
   if (tgtRing.material.opacity > .01) tgtRing.material.opacity *= route.length ? .99 : .85;
   for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i]; b.t += dt; b.m.scale.setScalar(1 + b.t * 14); b.m.material.opacity = 1 - b.t / .8; if (b.t > .8) { scene.remove(b.m); bursts.splice(i, 1); } }
+  if (winter) WINTER.update(t, dt, 1 - dayK, camera.position.distanceTo(v3.set(MARKET[0], 5, MARKET[1]))); FLAKES.visible = winterK > 0; FLAKES.material.uniforms.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
   updateLift(dt); updatePlayer(dt); updateNPCs(dt);
   if (fly) { fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t)); controls.target.lerpVectors(fly.t0, fly.t1, k); camera.position.lerpVectors(fly.c0, fly.c1, k); if (fly.t >= 1) fly = null; }
   else if (follow) { v3.copy(player.position).sub(controls.target).multiplyScalar(Math.min(1, dt * 5)); controls.target.add(v3); camera.position.add(v3); }
@@ -1980,7 +2011,7 @@ function loop() {
   gtao.enabled = hq && camera.position.distanceTo(controls.target) < 260;   // contact shadows are sub-pixel on the map view
   { const lodK = hq ? 1 : MOBILE ? .5 : .75, fresh = lodK !== LODW.k; LODW.update(camera.position, lodK);   // shadows follow the viewer, not every small LOD swap
     LODW.cull(camera, sunNear.shadow.camera, updateNearShadow(fresh)); }
-  if (grass) grass.update(camera.position, controls.target, hq || prCap > 1.2);
+  if (grass) grass.update(camera.position, controls.target, !winter && (hq || prCap > 1.2));
   if (!hiRes && camera.position.distanceTo(controls.target) < 170 && PBR.ready() && frame > 60) { hiRes = true; PBR.upgrade(); }
   if (hoverQ) { const h = pickAt(hoverQ); setHover(h && h.object.userData.loc && !WALK.includes(h.object) ? h.object.userData.loc : null); hoverQ = null; }
   if (hq) composer.render(); else renderer.render(scene, camera);
@@ -1989,6 +2020,9 @@ function loop() {
   requestAnimationFrame(loop);
 }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+{ // December opens in winter; the visitor's own choice, or ?season=winter|summer, comes first
+  const d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate(); let s = new URLSearchParams(location.search).get('season'); if (!s) try { s = localStorage.getItem('campus-season'); } catch {}
+  setWinter(s ? s === 'winter' : md >= 1124 || md <= 106); if (winter) winterK = 1; }
 setQuality(hq);
 loop();
 </script>

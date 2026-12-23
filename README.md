@@ -27,6 +27,19 @@ python3 -m http.server
 游戏入口页：https://ruoyaoyan.github.io/personalgame/
 校园地图：https://ruoyaoyan.github.io/personalgame/campus/
 
+### ❄️ 冬季与圣诞市场
+
+点 ❄️ 按钮或按 `X` 切换季节，选择会记住；11 月 24 日到 1 月 6 日默认冬季。也可以用链接指定：[冬季](https://ruoyaoyan.github.io/personalgame/campus/?season=winter) · [夏天](https://ruoyaoyan.github.io/personalgame/campus/?season=summer)。
+
+- **圣诞市场**：在北广场，十二间木屋、14 米圣诞树、会转的圣诞金字塔和旋转木马、灯串、火盆和站桌
+- **雪**：只落在朝上且露天的面，屋檐、回廊和桥下没有积雪，常走的路上雪更薄；落叶树换成枝干，花坛和喷泉水柱收起
+
+下面两张是游戏实时画面（高画质模式）：
+
+| | |
+|---|---|
+| ![冬季白天](campus/review/winter-day.jpg) | ![冬季夜晚](campus/review/winter-night.jpg) |
+
 ### 建模、材质与光照
 
 - **精细建模**：带窗花、滴水石和铅条玻璃的哥特窗，扶壁、檐口、屋脊、老虎窗和尖塔小塔；屋顶设备、太阳能板、长椅、花坛、啤酒桌等都是几何体，近处的树有真实的枝干和叶片。大量重复的构件用实例化绘制，并按距离切换精度（`campus/js/lod.js`）

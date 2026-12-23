@@ -26,7 +26,8 @@ export class LODWorld {
       if (P.tint !== false && items[0].col) { im.setColorAt(0, items[0].col); im.userData.tint = true; }
       im.onBeforeShadow = (r, o, c, sc) => { im.userData.view = im.count; im.count = sc === world.near ? im.userData.near : im.userData.all; }; im.onAfterShadow = () => { im.count = im.userData.view; };
       this.scene.add(im); return im; }) }));
-    this.sets.push({ n, mats, pos, rad, items, lv, lod: new Int8Array(n).fill(-1), state: new Uint8Array(n).fill(254), cnt: new Uint32Array(lv.length * 3), at: new Uint32Array(lv.length * 3) });
+    const S = { n, mats, pos, rad, items, lv, on: true, lod: new Int8Array(n).fill(-1), state: new Uint8Array(n).fill(254), cnt: new Uint32Array(lv.length * 3), at: new Uint32Array(lv.length * 3) };
+    this.sets.push(S); return S;   // S.on = false hides the whole set (seasonal dressing)
   }
 
   // Static one-off detail, merged per material inside a named group that disappears beyond `dist`.
@@ -54,7 +55,7 @@ export class LODWorld {
     this.k = k; this.last.copy(cam); let changed = false;
     for (const c of this.cells) { const v = c.box.distanceToPoint(cam) < c.dist * k; if (v !== c.g.visible) { c.g.visible = v; changed = true; } }
     for (const S of this.sets) for (let i = 0; i < S.n; i++) {
-      const d = Math.hypot(S.pos[i * 3] - cam.x, S.pos[i * 3 + 1] - cam.y, S.pos[i * 3 + 2] - cam.z) / k, l = S.lv.findIndex(L => d < L.to);
+      const d = Math.hypot(S.pos[i * 3] - cam.x, S.pos[i * 3 + 1] - cam.y, S.pos[i * 3 + 2] - cam.z) / k, l = S.on ? S.lv.findIndex(L => d < L.to) : -1;
       if (S.lod[i] !== l) { S.lod[i] = l; changed = true; }
     }
     if (changed) this.dirty = true; return changed;
