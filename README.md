@@ -11,6 +11,7 @@
 - **建筑**：Klinker 红砖柱和整面落地玻璃（Bildungscampus 风格），白色穿孔金属网的商学院，哥特复兴钟楼和回廊庭院，顶层泳池体育中心，六层落地玻璃幕墙的 LIV 图书馆（中庭、临窗阅读桌、遮阳百叶和夜间阅读灯），红砖研究塔顶部是 Selected 精英项目专属楼层
 - **Campusbrücke**：全校唯一跨越铁路的人行桥，按 Google 地图上真实的 Heilbronn Campusbrücke 测量复刻：长度、弯道半径与转角、以及和铁轨的相对位置都按比例一致（以 4.25 m 轨道间距为比例尺；铁路为四条轨道）。北端是穿孔玻璃电梯塔（可以坐电梯上下），南端一段短楼梯
 - **玩法**：WASD 或点地面移动（A* 自动寻路，过铁路会自动坐电梯走桥）；纯探索，没有计分：从地点列表或标签挑地方，看介绍、走过去或近看
+- **座椅**：沿路和河边的长椅、草坪上的野餐木桌、长木桌、围树座椅和木躺椅，桌上有书、电脑和咖啡；北广场的长桌在冬季让位给圣诞市场
 - **功能**：昼夜切换、高画质（GTAO 环境光遮蔽）和流畅模式、小地图、钟楼登顶看全景，钟面显示真实时间
 
 手绘总平面图：[`campus/campus-map.png`](campus/campus-map.png)
@@ -27,17 +28,20 @@ python3 -m http.server
 游戏入口页：https://ruoyaoyan.github.io/personalgame/
 校园地图：https://ruoyaoyan.github.io/personalgame/campus/
 
-### ❄️ 冬季与圣诞市场
+### 四季与圣诞市场
 
-点 ❄️ 按钮或按 `X` 切换季节，选择会记住；11 月 24 日到 1 月 6 日默认冬季。也可以用链接指定：[冬季](https://ruoyaoyan.github.io/personalgame/campus/?season=winter) · [夏天](https://ruoyaoyan.github.io/personalgame/campus/?season=summer)。
+点季节按钮选择，或按 `X` 依次切换，选择会记住；第一次打开时按当天日期决定（3–5 月春、6–8 月夏、9 月–11 月 23 日秋，其余冬）。也可以用链接指定：[春](https://ruoyaoyan.github.io/personalgame/campus/?season=spring) · [夏](https://ruoyaoyan.github.io/personalgame/campus/?season=summer) · [秋](https://ruoyaoyan.github.io/personalgame/campus/?season=autumn) · [冬](https://ruoyaoyan.github.io/personalgame/campus/?season=winter)。
 
+- **春天**：成片的樱花树，花瓣飘落、铺在地上，其余的树是新绿
+- **秋天**：阔叶树变成红、橙、金三色枫树，枫叶飘落、铺在地上，阳光更暖
 - **圣诞市场**：在北广场，十二间木屋、14 米圣诞树、会转的圣诞金字塔和旋转木马、灯串、火盆和站桌
 - **雪**：只落在朝上且露天的面，屋檐、回廊和桥下没有积雪，常走的路上雪更薄；落叶树换成枝干，花坛和喷泉水柱收起
 
-下面两张是游戏实时画面（高画质模式）：
+下面几张是游戏实时画面（高画质模式）：
 
 | | |
 |---|---|
+| ![春天](campus/review/spring.jpg) | ![秋天](campus/review/autumn.jpg) |
 | ![冬季白天](campus/review/winter-day.jpg) | ![冬季夜晚](campus/review/winter-night.jpg) |
 
 ### 建模、材质与光照
