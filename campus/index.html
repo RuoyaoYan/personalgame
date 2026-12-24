@@ -176,6 +176,7 @@ import { LODWorld } from './js/lod.js';
 import { SNOW, snowUniforms, bakeSkyMap, snowfall } from './js/snow.js';
 import { winterWorld } from './js/winter.js';
 import { seasonTrees } from './js/foliage.js';
+import { placeSeating } from './js/seating.js';
 import { box, moulding, historic, clockTower, modern, hvacUnits, forest, Grass } from './js/details.js';
 import * as PROPS from './js/props.js';
 
@@ -1628,10 +1629,11 @@ const blobTex = canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32,
 const blobIM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), N_CROWD + 1);
 blobIM.frustumCulled = false; blobIM.renderOrder = 2; scene.add(blobIM);
 const mB = new THREE.Matrix4(), mP = new THREE.Matrix4(), mR = new THREE.Matrix4(), mS = new THREE.Matrix4();
+const LEG = [0, -1.45, -1.05]; // standing, on the grass, on a bench
 function poseCrowd(i, x, y, z, ry, sw, sit) {
-  mB.makeRotationY(ry).setPosition(x, y - (sit ? .5 : 0), z);
+  mB.makeRotationY(ry).setPosition(x, y - (sit === 2 ? .4 : sit ? .5 : 0), z);
   for (const k of CROWD_PARTS) { const [px, py, pz] = PIV[k];
-    const a = k === 'legL' ? (sit ? -1.45 : sw) : k === 'legR' ? (sit ? -1.45 : -sw) : k === 'armL' ? (sit ? -.35 : -sw * .8) : k === 'armR' ? (sit ? -.35 : sw * .8) : 0;
+    const a = k === 'legL' ? (sit ? LEG[+sit] : sw) : k === 'legR' ? (sit ? LEG[+sit] : -sw) : k === 'armL' ? (sit ? -.35 : -sw * .8) : k === 'armR' ? (sit ? -.35 : sw * .8) : 0;
     mP.makeRotationX(a).setPosition(px, py, pz); mR.multiplyMatrices(mB, mP); crowdIM[k].setMatrixAt(i, mR); }
   mS.makeTranslation(x, y + .1, z); blobIM.setMatrixAt(i, mS);
 }
@@ -1662,12 +1664,23 @@ hvacUnits(LODW, MAT, HVAC); nightMats.push({ m: MAT.spot, k: 3 });
   const rack = [], slab = new THREE.BoxGeometry(2.6, .045, 3.4).rotateX(.2).translate(0, .56, 0);
   for (const x of [-1.1, 1.1]) rack.push(box(.05, .24, .05, x, .12, 1.45), box(.05, .86, .05, x, .43, -1.45), box(.05, .05, 3, x, .05, 0));
   LODW.add(SOLAR, [{ to: 130, parts: [{ geo: slab, mat: cells }, { geo: mergeGeometries(rack), mat: MAT.alu }] }, { parts: [{ geo: slab, mat: cells }] }]); }
-PROPS.benches(LODW, MAT, BENCHES); PROPS.beerTables(LODW, MAT, BIERTISCHE); PROPS.cafeSets(LODW, MAT, CAFE); const summer0 = LODW.sets.length; PROPS.parasols(LODW, MAT, PARASOLS); PROPS.flowerBeds(LODW, MAT, BEDS); const WARM_SETS = LODW.sets.slice(summer0);
-PROPS.bins(LODW, MAT, BENCHES.map(b => ({ x: b.x + Math.cos(b.ry) * 1.7, y: .02, z: b.z - Math.sin(b.ry) * 1.7 })));
+PROPS.beerTables(LODW, MAT, BIERTISCHE); PROPS.cafeSets(LODW, MAT, CAFE); const summer0 = LODW.sets.length; PROPS.parasols(LODW, MAT, PARASOLS); PROPS.flowerBeds(LODW, MAT, BEDS); const WARM_SETS = LODW.sets.slice(summer0);
+/* ================= seating (js/seating.js) ================= */
+const MARKET = [12, -177], SCATTERED = BENCHES.slice();
+const SEATING = placeSeating(LODW, MAT, { coll: COLL, freeAt, inPoly, benches: BENCHES, warm: WARM_SETS, plaza: MARKET, trees: [...trees[0], ...trees[1]], promenade: PATHS[0],
+  ways: [...ROADS.map(line => ({ line, w: 8, step: 10 })), ...PATHS.slice(1, 11).map(p => ({ line: p.line, w: p.w, step: 9 })), ...PATHS.slice(11, 13).map(p => ({ line: p.line, w: p.w, step: 7 }))],
+  lawns: [{ poly: LAWN_POLYS.central, tables: 7, study: 3, loungers: 6 }, { poly: LAWN_POLYS.south, tables: 5, study: 2, loungers: 6 }, { poly: LAWN_POLYS.dormCourt, tables: 4, loungers: 6 }, { poly: LAWN_POLYS.albert, tables: 7, loungers: 6 }, { poly: LAWN_POLYS.europaGreen, tables: 3, study: 1 }, { poly: pxPoly([[285, 780], [430, 780], [400, 1080], [255, 1080]]), loungers: 9 }],
+  cloister: [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [CCX + a * 3.4, CCZ + b * 8, -a * Math.PI / 2]),
+  keepOut: [[...MARKET, 31], ...SCATTERED.map(b => [b.x, b.z, 1.8]), ...bikeSpots.map(b => [b[0], b[1], 1]), ...BEDS.map(b => [b.x, b.z, b.r + .6]), [84, 213, .8], [-12, 128, .8], [-50, -60, .8]] });
+PROPS.benches(LODW, MAT, BENCHES); PROPS.bins(LODW, MAT, SEATING.bins);
+{ const n = LODW.sets.length; PROPS.parasols(LODW, MAT, SEATING.shade.map((p, i) => ({ ...p, ry: i, s: 1.15, col: new THREE.Color(['#efe6d4', '#c9d6cf'][i % 2]) }))); WARM_SETS.push(...LODW.sets.slice(n)); }
+// two thirds of the people on the lawns move to benches and tables
+for (let i = 0; i < N_SIT; i++) if (i % 3) { const [x, z, ry] = SEATING.seats[Math.floor((i + .5) / N_SIT * SEATING.seats.length)]; SITTERS[i] = [x, .04, z, ry, 0, 2]; poseCrowd(N_WALK + i, ...SITTERS[i]); }
+PROPS.bins(LODW, MAT, SCATTERED.map(b => ({ x: b.x + Math.cos(b.ry) * 1.7, y: .02, z: b.z - Math.sin(b.ry) * 1.7 })));
 for (const k in LAWN_POLYS) PROPS.kerb(LODW, MAT, 'kerb' + k, LAWN_POLYS[k], { w: .16, h: .075, y: .015 });
 for (const off of [-1, 1]) PROPS.kerb(LODW, MAT, 'kerbStream', STREAM.map(([x, z], i) => { const a = STREAM[Math.max(0, i - 1)], b = STREAM[Math.min(STREAM.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [x - (b[1] - a[1]) / l * off * 3.1, z + (b[0] - a[0]) / l * off * 3.1]; }), { closed: false, w: .55, h: .17, mat: MAT.sandstone });
 /* ================= winter season (js/winter.js, js/snow.js) ================= */
-const MARKET = [12, -177], WINTER = winterWorld(LODW, MAT, { scene, needles: FOREST.needles, treeTypes: TREE_TYPES, trees, lamps: lampSpots, center: MARKET });
+const WINTER = winterWorld(LODW, MAT, { scene, needles: FOREST.needles, treeTypes: TREE_TYPES, trees, lamps: lampSpots, center: MARKET });
 const LEAVES = seasonTrees(LODW, MAT, { trees, shapes: FOREST.shapes, leafy: FOREST.leafy, time: GTIME });
 addLoc({ id: 'market', zone: '学生生活', icon: '🎄', color: '#f6dcd8', name: '圣诞市场', de: 'Weihnachtsmarkt', x: MARKET[0], z: MARKET[1], h: 16, r: 24, entry: WINTER.entry,
   desc: '冬季限定：十二间木屋卖热红酒、姜饼、烤香肠和木制玩具，中间是 14 米高的圣诞树，两边是会转的圣诞金字塔和旋转木马。晚上来最好看。', insp: '德国城市的 Weihnachtsmarkt', meshes: [] });
@@ -1753,7 +1766,8 @@ function setSeason(s, say) {
     const soft = new Set([sky, player, boat, train, tramGroup, blobIM, carBodyIM, carCabIM, waterMat, grass && grass.im, ...Object.values(crowdIM), ...WINTER.movers]);
     bakeSkyMap(renderer, scene, o => soft.has(o) || o.isPoints || o.isSprite || (o.isMesh && [].concat(o.material).some(m => m.alphaTest > 0 || m === MAT.leafCore || m === MAT.petal || m.isMeshBasicMaterial || m.isShaderMaterial)), MOBILE); LODW.cells.forEach((c, i) => { c.g.visible = vis[i]; }); }
   dress(s); LODW.k = -1; const L = LOCS.find(l => l.id === 'market'); L.off = !on; L.item.style.display = on ? '' : 'none'; if (!on && selected === L) select(null);
-  for (const c of WINTER.coll) { const i = COLL.indexOf(c); if (on && i < 0) COLL.push(c); else if (!on && i >= 0) COLL.splice(i, 1); } navGrid = null; route = [];
+  for (const c of WINTER.coll) { const i = COLL.indexOf(c); if (on && i < 0) COLL.push(c); else if (!on && i >= 0) COLL.splice(i, 1); }
+  for (const c of SEATING.plazaColl) { const i = COLL.indexOf(c); if (!on && i < 0) COLL.push(c); else if (on && i >= 0) COLL.splice(i, 1); } navGrid = null; route = [];
   { const p = player.position; if (on && blockedAt(p.x, p.z, p.y)) { const [i, j] = (buildNav(), nearestFree(...nCell(p.x, p.z))), [x, z] = nPos(i, j); p.x = x; p.z = z; } }
   SITTERS.forEach((a, i) => { const v = on && WINTER.visitors[i]; v ? poseCrowd(N_WALK + i, v[0], .03, v[1], v[2], 0, false) : poseCrowd(N_WALK + i, ...a); });
   crowdIM.hair.instanceColor.array.set(HAIR0); if (on) for (let i = 0; i < N_CROWD; i++) if (i % 3) crowdIM.hair.setColorAt(i, new THREE.Color(['#a32630', '#2b4a6e', '#e6e0d2', '#355a44'][i % 4])); crowdIM.hair.instanceColor.needsUpdate = true;
