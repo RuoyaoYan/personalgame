@@ -168,7 +168,7 @@ export function winterWorld(L, M, { scene, needles, forestSets, treeTypes, trees
   const visitors = []; for (const [i, t] of tables.entries()) if (visitors.length < 18) for (let k = 0; k < (i < 8 ? 2 : 1); k++) { const a = i * 1.3 + k * 2.6; visitors.push([t.x + Math.sin(a) * .85, t.z + Math.cos(a) * .85, a + Math.PI]); }
   return {
     coll, sets, group, visitors, bare, entry: [cx, cz + 19], movers: spin.map(s => s[0]),
-    show(on, summer) { for (const s of sets) s.on = on; for (const s of summer) s.on = !on; group.visible = on; },
+    show(on) { for (const s of sets) s.on = on; group.visible = on; },
     update(t, dt, night, dist) { group.visible = dist < 420; if (dist > 260) return; for (const [o, v] of spin) o.rotation.y += v * dt; const tw = .5 + .5 * Math.sin(t * 2.1); lightA.emissiveIntensity = .9 + night * (2.2 + 1.6 * tw); lightB.emissiveIntensity = .9 + night * (3.8 - 1.6 * tw); starM.emissiveIntensity = .5 + night * 2.2; S.warm.emissiveIntensity = .3 + night * 1.1; signM.emissiveIntensity = .15 + night * .75; ember.emissiveIntensity = 2.4 + Math.sin(t * 9) * .5 + Math.sin(t * 23) * .3; },
   };
 }

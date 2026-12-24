@@ -206,7 +206,7 @@ export function hvacUnits(L, M, list) {
 
 /* ================= vegetation ================= */
 // Leaf-cluster alpha card. Transparent texels keep a leaf colour so mip levels do not fringe black.
-function cardTexture(draw, base) {
+export function cardTexture(draw, base) {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true }); draw(g, S);
   const im = g.getImageData(0, 0, S, S), d = im.data, out = new Uint8Array(S * S * 4);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = (y * S + x) * 4, o = ((S - 1 - y) * S + x) * 4, a = d[i + 3]; const k = a > 8; for (let q = 0; q < 3; q++) out[o + q] = k ? d[i + q] : base[q]; out[o + 3] = a; }
@@ -223,11 +223,16 @@ function card(w, h, p, n, roll, bend, pivot = .5) { // quad facing n at p, norma
   const g = new THREE.PlaneGeometry(w, h); g.translate(0, h * (.5 - pivot), 0); g.rotateZ(roll); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n)); g.translate(p.x, p.y, p.z);
   const N = g.attributes.normal; for (let i = 0; i < 4; i++) N.setXYZ(i, bend.x, bend.y, bend.z); return g; }
 export function forest(L, M, types, trees, low) {
-  const summer = [];
+  const summer = [], shapes = [];
   const leaves = new THREE.MeshStandardMaterial({ map: leafCard(), alphaTest: .38, side: THREE.DoubleSide, roughness: .72, color: '#a9ad8c' }), needles = new THREE.MeshStandardMaterial({ map: needleCard(), alphaTest: .36, side: THREE.DoubleSide, roughness: .8, color: '#c2c8b4' });
   const flip = m => { m.onBeforeCompile = s => { snowUniforms(s); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
     #if NUM_DIR_LIGHTS > 0 // sunlight glowing through thin leaves
-      reflectedLight.directDiffuse += diffuseColor.rgb * vec3( .55, .75, .2 ) * directionalLights[ 0 ].color * .1 * pow( saturate( dot( -geometryViewDir, directionalLights[ 0 ].direction ) ), 3. );
+      #ifdef WARM
+        #define LEAF_GLOW vec3( .8, .62, .5 )
+      #else
+        #define LEAF_GLOW vec3( .55, .75, .2 )
+      #endif
+      reflectedLight.directDiffuse += diffuseColor.rgb * LEAF_GLOW * directionalLights[ 0 ].color * .1 * pow( saturate( dot( -geometryViewDir, directionalLights[ 0 ].direction ) ), 3. );
     #endif`); }; m.customProgramCacheKey = () => 'leaf'; return m; };
   flip(leaves); flip(needles);
   const trunk = (H, r, n, reach) => { const p = [lathe([[r * 2.1, -.05], [r * 1.35, .16], [r * 1.06, .55], [r * .9, H * .5], [r * .62, H]], 12)]; p[0].attributes.uv.array.forEach((v, i, a) => { a[i] = i % 2 ? v * H : v * 6.28 * r; });
@@ -238,13 +243,14 @@ export function forest(L, M, types, trees, low) {
       const out = p.clone().setY(p.y * 1.1 + .5).normalize().lerp(n3, .5).normalize(), face = n3.clone().add(new THREE.Vector3(rr(-.8, .8), rr(-.5, .8), rr(-.8, .8))).normalize(), z = rr(.95, 1.35); cards.push(card(z, z, p, face, rr(0, 6.28), out)); } });
     const near = join(cards).translate(0, T.y, 0), core = T.crown.clone().scale(.7, .7, .7).translate(0, T.y, 0), bark = trunk(T.trunkH, .3, 6, 2.1), stem = new THREE.CylinderGeometry(.22, .38, T.trunkH, 6).translate(0, T.trunkH / 2, 0);
     const lowG = low(k).translate(0, T.y, 0), mid = T.crown.clone().translate(0, T.y, 0);
+    shapes[k] = { near, core, bark, stem, mid, low: lowG, balls: src, y: T.y };
     summer.push(L.add(trees[k], [{ to: 62, parts: [{ geo: near, mat: leaves }, { geo: core, mat: M.leafCore, cast: false }, { geo: bark, mat: M.bark, tint: false }] },
       { to: 140, parts: [{ geo: mid, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }, { parts: [{ geo: lowG, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }])); });
   { const c = []; for (let i = 0; i < 17; i++) { const y = 1.7 + i * .46, R = 2.9 * Math.pow(1 - i / 17.5, .85) + .15, n = 11 - (i >> 1); for (let j = 0; j < n; j++) { const a = j / n * 6.28 + i * 1.3 + rr(-.1, .1), o = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), g = new THREE.PlaneGeometry(R * .95, R * 1.15); g.translate(0, R * .575, 0); g.rotateZ(rr(-.08, .08)); g.rotateX(Math.PI / 2 + rr(.12, .32)); g.rotateY(-a + Math.PI / 2); g.translate(0, y, 0);
       const N = g.attributes.normal, P = g.attributes.position; for (let q = 0; q < 4; q++) { const v = new THREE.Vector3(P.getX(q), .9, P.getZ(q)).normalize(); N.setXYZ(q, v.x, v.y, v.z); } c.push(g); } }
     const core = new THREE.ConeGeometry(1.15, 7.4, 9).translate(0, 5.2, 0), far = types.pine.clone().translate(0, 4.2, 0), stem = new THREE.CylinderGeometry(.18, .32, 2.4, 6).translate(0, 1.2, 0);
     L.add(trees[2], [{ to: 80, parts: [{ geo: join(c), mat: needles }, { geo: core, mat: M.leafCore, cast: false }, { geo: trunk(2.6, .27, 0, 0), mat: M.bark, tint: false }] }, { parts: [{ geo: far, mat: M.leafFar }, { geo: stem, mat: M.trunk, tint: false }] }]); }
-  return { summer, needles };
+  M.leafNear = leaves; return { summer, needles, shapes, leafy: flip };
 }
 // Wind-blown grass blades that follow the viewer over mown lawns; `isLawn(x,z)` is a cheap mask lookup.
 export class Grass {
